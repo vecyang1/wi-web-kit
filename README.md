@@ -143,6 +143,31 @@ wi-i18n-audit \
   --json --strict
 ```
 
+The audit also compares inline base-locale copy with the base catalog. On the
+base locale the runtime may never fetch a catalog, so the text already in the
+HTML (`data-i18n`, `data-i18n-html`, `data-i18n-attr`) and every literal
+`defaultValue` passed to `t()`/`tHtml()` is what those visitors read. Rules
+`html_default_drift` and `default_value_drift` fail when that copy differs from
+the catalog; the summary line prints how many inline defaults were graded.
+`--no-check-defaults` turns the check off.
+
+### 7. `wi-asset-stamp`
+
+Content-hash cache busting for static sites that serve `/assets/*` as
+`immutable` (read from `<root>/_headers`). Every reference gets
+`?v=<sha256[0..10]>` of the file it points to, references inside JS/CSS are
+followed until nothing changes, and `--const NAME=GLOB@FILE` keeps a version
+constant equal to the combined hash of files fetched by URL at runtime (for
+example locale catalogs).
+
+```bash
+wi-asset-stamp --root public --const 'LOCALE_ASSET_VERSION=public/locales/**/*.json@public/assets/app-i18n.js'
+wi-asset-stamp --root public --check   # exit 1 when any stamp is stale; use in tests
+```
+
+Exit codes: `0` pass or stamped, `1` stale/unversioned references or missing
+targets, `2` no references found or a reference cycle.
+
 ## Development
 
 ```bash

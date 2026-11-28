@@ -1,7 +1,7 @@
 {
   "name": "wi-web-kit",
-  "version": "0.2.0",
-  "description": "Shared lightweight frontend platform kit for Cloudflare Pages + React/Vite apps: telemetry, Pages OTLP proxy, Turnstile loader, URL state sync, minimalist diagnostics sheet, and zero-dep i18n runtime + parity audit CLI.",
+  "version": "0.3.0",
+  "description": "Shared lightweight frontend platform kit for Cloudflare Pages + React/Vite apps: telemetry, Pages OTLP proxy, Turnstile loader, URL state sync, minimalist diagnostics sheet, and zero-dep i18n runtime + parity audit CLI, and content-hash asset stamping.",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -17,7 +17,8 @@
     "CHANGELOG.md"
   ],
   "bin": {
-    "wi-i18n-audit": "./lib/i18n-audit-cli.js"
+    "wi-i18n-audit": "./lib/i18n-audit-cli.js",
+    "wi-asset-stamp": "./lib/asset-stamp-cli.js"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -53,6 +54,10 @@
     "./i18n-audit": {
       "types": "./lib/i18n-audit.d.ts",
       "import": "./lib/i18n-audit.js"
+    },
+    "./asset-stamp": {
+      "types": "./lib/asset-stamp.d.ts",
+      "import": "./lib/asset-stamp.js"
     }
   },
   "scripts": {

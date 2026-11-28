@@ -19,6 +19,7 @@ Options:
   --cwd <dir>                Working directory for relative paths (default: process.cwd())
   --json                     Output machine-readable JSON report
   --strict                   Fail on warnings as well as errors
+  --no-check-defaults        Skip comparing inline HTML/JS base-locale copy with the base catalog
   -h, --help                 Show this help message
 
 Exit codes:
@@ -47,6 +48,7 @@ export function runI18nAuditCli(argv: readonly string[]): number {
   let cwd = process.cwd();
   let asJson = false;
   let strict = false;
+  let checkDefaults = true;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -57,6 +59,8 @@ export function runI18nAuditCli(argv: readonly string[]): number {
       asJson = true;
     } else if (arg === "--strict") {
       strict = true;
+    } else if (arg === "--no-check-defaults") {
+      checkDefaults = false;
     } else if (arg === "--locales-dir" && argv[i + 1]) {
       localesDir = argv[++i];
     } else if (arg === "--base" && argv[i + 1]) {
@@ -97,13 +101,14 @@ export function runI18nAuditCli(argv: readonly string[]): number {
     allowIdentical,
     writeManifest,
     strict,
+    checkDefaults,
   });
 
   if (asJson) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     process.stdout.write(
-      `wi-i18n-audit: ${result.status} (${result.locales.length} locales, ${result.namespaces.length} namespaces, ${result.errorCount} errors, ${result.warningCount} warnings)\n`,
+      `wi-i18n-audit: ${result.status} (${result.locales.length} locales, ${result.namespaces.length} namespaces, ${result.errorCount} errors, ${result.warningCount} warnings, ${result.defaultsGraded} inline defaults graded)\n`,
     );
     if (result.manifest) {
       for (const [loc, rep] of Object.entries(result.manifest.locales)) {

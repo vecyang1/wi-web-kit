@@ -38,6 +38,8 @@ export interface AuditI18nOptions {
     allowIdentical?: readonly string[];
     writeManifest?: string;
     strict?: boolean;
+    /** Compare inline HTML text/attributes and JS defaultValue literals with the base catalog (default true). */
+    checkDefaults?: boolean;
 }
 export interface AuditI18nResult {
     status: "PASS" | "FAIL" | "INCONCLUSIVE";
@@ -48,6 +50,8 @@ export interface AuditI18nResult {
     findings: I18nAuditFinding[];
     errorCount: number;
     warningCount: number;
+    /** Inline defaults compared with the base catalog (denominator of the drift check). */
+    defaultsGraded: number;
     manifest: I18nManifest | null;
 }
 export declare function auditI18n(options: AuditI18nOptions): AuditI18nResult;

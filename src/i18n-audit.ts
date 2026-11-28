@@ -80,6 +80,8 @@ export interface AuditI18nOptions {
   allowIdentical?: readonly string[];
   writeManifest?: string;
   strict?: boolean;
+  /** Compare inline HTML text/attributes and JS defaultValue literals with the base catalog (default true). */
+  checkDefaults?: boolean;
 }
 
 export interface AuditI18nResult {
@@ -91,6 +93,8 @@ export interface AuditI18nResult {
   findings: I18nAuditFinding[];
   errorCount: number;
   warningCount: number;
+  /** Inline defaults compared with the base catalog (denominator of the drift check). */
+  defaultsGraded: number;
   manifest: I18nManifest | null;
 }
 
@@ -240,6 +244,138 @@ function extractJsKeys(content: string, defaultNs: string): Array<{ ns: string; 
   return out;
 }
 
+/*
+ * Default-copy drift.
+ *
+ * On the base locale the runtime may never fetch a catalog: it shows the text
+ * already in the HTML and the `defaultValue` passed to t()/tHtml(). Those inline
+ * copies are therefore what base-locale visitors read, and they silently drift
+ * from the catalog when only the JSON is edited. These extractors return every
+ * literal default so the audit can compare it with the base catalog value.
+ */
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  middot: "·",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  rarr: "→",
+  larr: "←",
+  copy: "©",
+};
+
+function decodeHtmlEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (whole, body: string) => {
+    if (body[0] === "#") {
+      const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+    }
+    return HTML_ENTITIES[body] ?? whole;
+  });
+}
+
+function normalizeCopy(text: string): string {
+  return decodeHtmlEntities(text).replace(/\s+/g, " ").trim();
+}
+
+function unquoteJsLiteral(literal: string): string | null {
+  const quote = literal[0];
+  const body = literal.slice(1, -1);
+  try {
+    if (quote === '"') return JSON.parse(literal) as string;
+    return JSON.parse(`"${body.replace(/\\'/g, "'").replace(/"/g, '\\"')}"`) as string;
+  } catch {
+    return null;
+  }
+}
+
+interface InlineDefault {
+  ns: string;
+  key: string;
+  value: string;
+  where: string;
+}
+
+function splitNsKey(raw: string, defaultNs: string): { ns: string; key: string } {
+  const idx = raw.indexOf(":");
+  return idx > 0 ? { ns: raw.slice(0, idx), key: raw.slice(idx + 1) } : { ns: defaultNs, key: raw };
+}
+
+function extractJsDefaults(content: string, defaultNs: string): InlineDefault[] {
+  const out: InlineDefault[] = [];
+  // Options object body: string literals (which may contain "{{param}}" braces) or any non-brace character.
+  const callRe =
+    /(?:^|[^a-zA-Z0-9_$])(t|tHtml)\(\s*(["'])([a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+)\2\s*,\s*\{((?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^{}"'])*)\}\s*\)/g;
+  const defaultRe = /\bdefaultValue\s*:\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*(?:,|$)/;
+  let m: RegExpExecArray | null;
+  while ((m = callRe.exec(content)) !== null) {
+    const dm = defaultRe.exec(m[4]);
+    if (!dm) continue;
+    const value = unquoteJsLiteral(dm[1]);
+    if (value === null) continue;
+    const { ns, key } = splitNsKey(m[3], defaultNs);
+    out.push({ ns, key, value, where: `${m[1]}("${m[3]}") defaultValue` });
+  }
+  return out;
+}
+
+function extractHtmlDefaults(content: string, defaultNs: string): InlineDefault[] {
+  const out: InlineDefault[] = [];
+  const textRe = /<([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>([^<]*)<\/\1>/g;
+  const htmlRe = /<([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*\bdata-i18n-html="[^"]+"[^>]*)>([\s\S]*?)<\/\1>/g;
+  const tagRe = /<[a-zA-Z][a-zA-Z0-9-]*\b([^>]*\bdata-i18n-attr="[^"]+"[^>]*)>/g;
+  let m: RegExpExecArray | null;
+
+  while ((m = textRe.exec(content)) !== null) {
+    const attrs = m[2];
+    const km = /\bdata-i18n="([^"]+)"/.exec(attrs);
+    if (!km || /\bdata-i18n-params=/.test(attrs) || !m[3].trim()) continue;
+    const { ns, key } = splitNsKey(km[1], defaultNs);
+    out.push({ ns, key, value: m[3], where: `data-i18n="${km[1]}" text` });
+  }
+  while ((m = htmlRe.exec(content)) !== null) {
+    const attrs = m[2];
+    const km = /\bdata-i18n-html="([^"]+)"/.exec(attrs);
+    if (!km || /\bdata-i18n-params=/.test(attrs) || !m[3].trim()) continue;
+    // A nested element with the same tag name makes the lazy match end early; skip rather than misreport.
+    if (new RegExp(`<${m[1]}\\b`, "i").test(m[3])) continue;
+    const { ns, key } = splitNsKey(km[1], defaultNs);
+    out.push({ ns, key, value: m[3], where: `data-i18n-html="${km[1]}" markup` });
+  }
+  while ((m = tagRe.exec(content)) !== null) {
+    const attrs = m[1];
+    const spec = /\bdata-i18n-attr="([^"]+)"/.exec(attrs);
+    if (!spec || /\bdata-i18n-params=/.test(attrs)) continue;
+    for (const pair of spec[1].split(";")) {
+      const c = pair.indexOf(":");
+      if (c <= 0) continue;
+      const attrName = pair.slice(0, c).trim();
+      const raw = pair.slice(c + 1).trim();
+      const am = new RegExp(`\\s${attrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}="([^"]*)"`).exec(attrs);
+      if (!am || !am[1].trim()) continue;
+      const { ns, key } = splitNsKey(raw, defaultNs);
+      out.push({ ns, key, value: am[1], where: `${attrName} attribute (${raw})` });
+    }
+  }
+  return out;
+}
+
+/** Base value for a key, or every plural variant when the key is a plural stem. */
+function baseCandidates(baseMap: Map<string, string>, key: string): string[] {
+  if (baseMap.has(key)) return [baseMap.get(key) as string];
+  const out: string[] = [];
+  for (const suffix of PLURAL_SUFFIXES) {
+    const v = baseMap.get(`${key}${suffix}`);
+    if (v !== undefined) out.push(v);
+  }
+  return out;
+}
+
 function baseHasKeyOrPlural(baseMap: Map<string, string>, key: string): boolean {
   if (baseMap.has(key)) return true;
   for (const suffix of PLURAL_SUFFIXES) {
@@ -274,6 +410,7 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
       ],
       errorCount: 1,
       warningCount: 0,
+      defaultsGraded: 0,
       manifest: null,
     };
   }
@@ -303,6 +440,7 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
       ],
       errorCount: 1,
       warningCount: 0,
+      defaultsGraded: 0,
       manifest: null,
     };
   }
@@ -332,6 +470,7 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
       ],
       errorCount: 1,
       warningCount: 0,
+      defaultsGraded: 0,
       manifest: null,
     };
   }
@@ -606,6 +745,42 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
     }
   }
 
+  // 4. Default-copy drift (inline base-locale copy in HTML/JS must equal the base catalog)
+  const checkDefaults = options.checkDefaults !== false;
+  let defaultsGraded = 0;
+  if (checkDefaults) {
+    const sources: Array<{ file: string; defaults: InlineDefault[]; rule: string }> = [];
+    for (const f of htmlFiles) {
+      sources.push({ file: f, defaults: extractHtmlDefaults(fs.readFileSync(f, "utf8"), namespaces[0]), rule: "html_default_drift" });
+    }
+    for (const f of jsFiles) {
+      sources.push({ file: f, defaults: extractJsDefaults(fs.readFileSync(f, "utf8"), namespaces[0]), rule: "default_value_drift" });
+    }
+    for (const src of sources) {
+      for (const d of src.defaults) {
+        const nsMap = baseNsMaps.get(d.ns);
+        if (!nsMap) continue;
+        const candidates = baseCandidates(nsMap, d.key);
+        if (candidates.length === 0) continue; // reported by missing_referenced_key
+        // HTML shows the rendered text, so a templated catalog value cannot be compared with it.
+        // JS defaultValue literals are templates themselves and are compared as-is.
+        if (src.rule === "html_default_drift" && candidates.some((c) => c.includes("{{"))) continue;
+        defaultsGraded += 1;
+        const inline = normalizeCopy(d.value);
+        if (candidates.some((c) => normalizeCopy(c) === inline)) continue;
+        findings.push({
+          severity: "error",
+          rule: src.rule,
+          locale: baseLocale,
+          namespace: d.ns,
+          key: d.key,
+          file: path.relative(cwd, src.file),
+          message: `Inline ${d.where} in ${path.relative(cwd, src.file)} differs from ${baseLocale}/${d.ns}.json "${d.key}": inline "${inline.slice(0, 90)}" vs catalog "${normalizeCopy(candidates[0]).slice(0, 90)}"`,
+        });
+      }
+    }
+  }
+
   const manifest: I18nManifest = {
     schema_version: 1,
     generated_at: new Date().toISOString(),
@@ -634,6 +809,7 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
     findings,
     errorCount,
     warningCount,
+    defaultsGraded,
     manifest,
   };
 }

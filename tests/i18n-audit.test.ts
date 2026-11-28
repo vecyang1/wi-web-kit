@@ -153,6 +153,87 @@ describe("wi-web-kit/i18n-audit", () => {
     expect(rules.has("missing_referenced_key")).toBe(true);
   });
 
+  it("flags inline base-locale copy (HTML text, markup, attributes, JS defaultValue) that drifts from the catalog", () => {
+    const root = makeFixture();
+    const html = (home: string, cta: string, brand: string) =>
+      `<html><a data-i18n="common:nav.home">${home}</a>` +
+      `<p data-i18n-html="common:cta_html">${cta}</p>` +
+      `<input data-i18n-attr="placeholder:common:nav.brand" placeholder="${brand}">` +
+      `<span data-i18n="common:greeting" data-i18n-params='{"name":"Ada"}'>Welcome Ada</span>` +
+      `<em data-i18n="common:slots">3 slots left</em></html>`;
+    const js = (homeDefault: string) =>
+      `const a = i18n.t("common:nav.home", { defaultValue: "${homeDefault}" });\n` +
+      `const b = i18n.t("common:slots", { count: n, defaultValue: "{{count}} slots left" });\n` +
+      `const c = i18n.t("common:slots", { count: n, defaultValue: '{{count}} slot left' });\n` +
+      `const d = i18n.t("common:nav." + k, { defaultValue: "dynamic keys are skipped" });`;
+
+    fs.writeFileSync(
+      path.join(root, "public", "index.html"),
+      html("Start", 'Email <a href="mailto:hello@example.com">help</a>', "Collab"),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(root, "public", "assets", "app.js"), js("Start"), "utf8");
+
+    const opts = {
+      cwd: root,
+      localesDir: "public/locales",
+      baseLocale: "en",
+      locales: ["en", "zh", "es", "fr", "ja", "ko"],
+      namespaces: ["common"],
+      scanHtml: ["public/**/*.html"],
+      scanJs: ["public/assets/*.js"],
+      strict: true,
+    } as const;
+
+    const drifted = auditI18n(opts);
+    expect(drifted.status).toBe("FAIL");
+    const htmlDrift = drifted.findings.filter((f) => f.rule === "html_default_drift").map((f) => f.key);
+    const jsDrift = drifted.findings.filter((f) => f.rule === "default_value_drift").map((f) => f.key);
+    expect(htmlDrift.sort()).toEqual(["cta_html", "nav.brand", "nav.home"]);
+    expect(jsDrift).toEqual(["nav.home"]);
+    // Graded: 3 HTML defaults (params element and templated plural text are skipped) + 3 JS literals.
+    expect(drifted.defaultsGraded).toBe(6);
+
+    fs.writeFileSync(
+      path.join(root, "public", "index.html"),
+      html("Home", 'Email <a href="mailto:hello@example.com">support</a>', "Acme"),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(root, "public", "assets", "app.js"), js("Home"), "utf8");
+    const aligned = auditI18n(opts);
+    expect(aligned.findings).toEqual([]);
+    expect(aligned.status).toBe("PASS");
+    expect(aligned.defaultsGraded).toBe(6);
+
+    fs.writeFileSync(path.join(root, "public", "assets", "app.js"), js("Start"), "utf8");
+    const skipped = auditI18n({ ...opts, checkDefaults: false });
+    expect(skipped.findings.filter((f) => f.rule.endsWith("_drift"))).toEqual([]);
+    expect(skipped.defaultsGraded).toBe(0);
+  });
+
+  it("decodes entities and whitespace before comparing inline copy", () => {
+    const root = makeFixture();
+    const enPath = path.join(root, "public", "locales", "en", "common.json");
+    const enObj = JSON.parse(fs.readFileSync(enPath, "utf8"));
+    enObj.nav.home = "Home & Living · Shop";
+    fs.writeFileSync(enPath, JSON.stringify(enObj, null, 2), "utf8");
+    fs.writeFileSync(
+      path.join(root, "public", "index.html"),
+      `<a data-i18n="common:nav.home">\n  Home &amp; Living &middot; Shop\n</a>`,
+      "utf8",
+    );
+    const res = auditI18n({
+      cwd: root,
+      localesDir: "public/locales",
+      baseLocale: "en",
+      locales: ["en"],
+      namespaces: ["common"],
+      scanHtml: ["public/**/*.html"],
+    });
+    expect(res.findings.filter((f) => f.rule === "html_default_drift")).toEqual([]);
+    expect(res.defaultsGraded).toBe(1);
+  });
+
   it("returns INCONCLUSIVE (exit 2) when locales dir is missing or CLI args invalid", () => {
     const res = auditI18n({ localesDir: "/nonexistent/wi-i18n-locales-dir" });
     expect(res.status).toBe("INCONCLUSIVE");
