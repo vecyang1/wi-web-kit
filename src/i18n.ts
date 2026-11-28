@@ -1,4 +1,4 @@
-import { subscribePopState, writeSearchParams } from "./url-state.js";
+import { writeSearchParams } from "./url-state.js";
 
 export const WI_I18N_VERSION = "0.2.0";
 
@@ -934,7 +934,7 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
     fallbackHits = 0;
 
     applyHtmlLang(target);
-    if (source === "user" || source === "api") {
+    if (source === "user" || source === "api" || source === "popstate") {
       writeStorage(target);
     }
     if (opts?.syncUrl !== false && source !== "popstate") {
@@ -1119,25 +1119,52 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
       bindSwitchers(boundRoot);
     }
 
-    if (urlParam && win && !unsubPopState) {
-      unsubPopState = subscribePopState(
-        (search) => {
-          const fromPop = resolveInitialLocale({
-            urlSearch: search,
-            urlParam,
-            storageValue: readStorage(),
-            locales,
-            defaultLocale,
-          });
-          return fromPop.locale;
-        },
-        (nextLoc) => {
-          if (nextLoc !== currentLocale) {
-            void setLocale(nextLoc, { source: "popstate", syncUrl: false });
+    if (urlParam && win) {
+      if (win.history && typeof win.history.replaceState === "function") {
+        const existingState =
+          win.history.state && typeof win.history.state === "object"
+            ? (win.history.state as Record<string, unknown>)
+            : {};
+        if (existingState[urlParam] !== currentLocale) {
+          const currentHref = `${win.location.pathname}${win.location.search}${win.location.hash}`;
+          win.history.replaceState(
+            Object.assign({}, existingState, { [urlParam]: currentLocale }),
+            "",
+            currentHref,
+          );
+        }
+      }
+
+      if (!unsubPopState) {
+        const onPopState = (ev: PopStateEvent) => {
+          const search = win.location.search ?? "";
+          const clean = search.startsWith("?") ? search.slice(1) : search;
+          const urlVal = new URLSearchParams(clean).get(urlParam);
+          let nextLoc = urlVal && urlVal.trim() ? matchLocaleOrNull(urlVal, locales) : null;
+
+          if (!nextLoc) {
+            const evState =
+              ev?.state && typeof ev.state === "object"
+                ? (ev.state as Record<string, unknown>)
+                : win.history?.state && typeof win.history.state === "object"
+                  ? (win.history.state as Record<string, unknown>)
+                  : null;
+            const stateVal = evState?.[urlParam];
+            if (typeof stateVal === "string" && stateVal.trim()) {
+              nextLoc = matchLocaleOrNull(stateVal, locales);
+            }
           }
-        },
-        win,
-      );
+
+          const resolvedPop = nextLoc ?? defaultLocale;
+          if (resolvedPop !== currentLocale) {
+            void setLocale(resolvedPop, { source: "popstate", syncUrl: false });
+          } else {
+            writeStorage(resolvedPop);
+          }
+        };
+        win.addEventListener("popstate", onPopState);
+        unsubPopState = () => win.removeEventListener("popstate", onPopState);
+      }
     }
 
     if (win) {

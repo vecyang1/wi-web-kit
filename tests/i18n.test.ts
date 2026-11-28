@@ -318,4 +318,55 @@ describe("wi-web-kit/i18n client runtime", () => {
 
     i18n.destroy();
   });
+
+  it("restores default en on browser Back popstate from ?lang=es to clean / without localStorage override", async () => {
+    window.history.replaceState({ existing: "keep-me" }, "", "/");
+    const i18n = createI18n({
+      locales: SIX_LOCALES,
+      defaultLocale: "en",
+      namespaces: ["common", "home"],
+      storageKey: "app_lang",
+      resources,
+    });
+
+    await i18n.init(document);
+    expect(i18n.getLocale()).toBe("en");
+    // init() stamps resolved locale onto history.state while preserving existing state & clean URL
+    expect(window.location.pathname + window.location.search).toBe("/");
+    expect(window.history.state).toEqual({ existing: "keep-me", lang: "en" });
+
+    // User switches to Spanish -> pushes ?lang=es and persists "es" in localStorage
+    await i18n.setLocale("es", { source: "user" });
+    expect(i18n.getLocale()).toBe("es");
+    expect(window.location.search).toBe("?lang=es");
+    expect(window.localStorage.getItem("app_lang")).toBe("es");
+    expect(document.querySelector("h1")?.textContent).toBe("Hero ES");
+
+    // Browser Back to clean / (with stamped state.lang="en", while localStorage still holds "es")
+    window.history.replaceState({ existing: "keep-me", lang: "en" }, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { existing: "keep-me", lang: "en" } }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(i18n.getLocale()).toBe("en");
+    expect(document.querySelector("h1")?.textContent).toBe("Original English Hero");
+    expect(window.localStorage.getItem("app_lang")).toBe("en");
+
+    // Switch to fr, then Back to bare / with null history state -> still restores default "en" (never localStorage "fr")
+    await i18n.setLocale("fr", { source: "user" });
+    expect(window.localStorage.getItem("app_lang")).toBe("fr");
+    window.history.replaceState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(i18n.getLocale()).toBe("en");
+    expect(document.querySelector("h1")?.textContent).toBe("Original English Hero");
+    expect(window.localStorage.getItem("app_lang")).toBe("en");
+
+    // Browser Forward back to ?lang=es -> restores "es"
+    window.history.replaceState({ existing: "keep-me", lang: "es" }, "", "/?lang=es");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { existing: "keep-me", lang: "es" } }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(i18n.getLocale()).toBe("es");
+    expect(window.localStorage.getItem("app_lang")).toBe("es");
+
+    i18n.destroy();
+  });
 });
