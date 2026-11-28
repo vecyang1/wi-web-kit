@@ -1,0 +1,123 @@
+# wi-web-kit
+
+Shared lightweight frontend platform kit for Cloudflare Pages + React/Vite web applications.
+
+Zero runtime dependencies. Precompiled ESM + TypeScript declarations (`lib/`) ship directly in the repository so remote build containers can install directly from GitHub without running extra build steps or holding private tokens.
+
+## Install
+
+```bash
+npm install "wi-web-kit@github:vecyang1/wi-web-kit#v0.1.0"
+```
+
+## Sub-Entrypoints
+
+### 1. `wi-web-kit/telemetry`
+
+Privacy-first browser telemetry facade (HyperDX same-origin proxy + `requestIdleCallback`-deferred Sentry Envelope reporting) plus fail-closed Vite DSN guard.
+
+Enforced defaults:
+- `consoleCapture: false`
+- `advancedNetworkCapture: false`
+- Minimum `400ms` slider debounce floor
+- Automatic stripping of binary payloads (`Blob`, `Uint8Array`, `data:`, `blob:`, long base64) and sensitive keys (`token`, `secret`, `password`, `api_key`, etc.)
+
+```ts
+// src/lib/telemetry.ts
+import { createTelemetryClient } from "wi-web-kit/telemetry";
+
+export const telemetry = createTelemetryClient({
+  serviceName: "my-web-app",
+  appVersion: "1.0.0",
+  sentryDsn: import.meta.env.VITE_SENTRY_DSN,
+  enabled: import.meta.env.VITE_ENABLE_TELEMETRY === "1",
+});
+```
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import { wiSentryDsnGuard } from "wi-web-kit/telemetry";
+
+export default defineConfig({
+  plugins: [react(), wiSentryDsnGuard({ serviceName: "my-web-app" })],
+});
+```
+
+### 2. `wi-web-kit/pages-telemetry`
+
+Cloudflare Pages Function OTLP forwarding factory. Keeps `functions/api/telemetry.ts` to 5 lines:
+
+```ts
+// functions/api/telemetry.ts
+import { createHyperdxTelemetryHandler } from "wi-web-kit/pages-telemetry";
+
+export const onRequestPost = createHyperdxTelemetryHandler({
+  defaultServiceName: "my-web-app",
+  defaultEndpoint: "https://logs.example.com/v1/logs",
+});
+```
+
+### 3. `wi-web-kit/turnstile`
+
+Single-script Cloudflare Turnstile invisible challenge loader and token fetcher with graceful degradation on local dev (`localhost` / `127.0.0.1`) or when `siteKey` is unconfigured.
+
+```ts
+import { configureTurnstile, acquireTurnstileToken } from "wi-web-kit/turnstile";
+
+configureTurnstile(import.meta.env.VITE_TURNSTILE_SITE_KEY, true);
+const token = await acquireTurnstileToken();
+```
+
+### 4. `wi-web-kit/url-state`
+
+Generic bidirectional URL query state synchronization preserving existing `history.state` on `pushState`/`replaceState`, with `popstate` subscriptions and declarative parameter codecs.
+
+```ts
+import {
+  createSchemaUrlCodec,
+  createUrlStateSync,
+  paramEnum,
+  paramNumber,
+} from "wi-web-kit/url-state";
+
+const codec = createSchemaUrlCodec({
+  view: paramEnum(["compare", "original"] as const, "compare"),
+  theme: paramEnum(["light", "dark"] as const, "light"),
+  strength: paramNumber(0.65, { min: 0.1, max: 1, decimals: 2 }),
+});
+
+export const urlState = createUrlStateSync(codec);
+```
+
+### 5. `wi-web-kit/diagnostics`
+
+Minimalist, translucent light/dark `<DiagnosticsSheet />` modal component for displaying active models, running live `/health` + `/api/models/probe` checks, and unlocking admin `/api/config` updates with read-after-write verification.
+
+```tsx
+import { DiagnosticsSheet } from "wi-web-kit/diagnostics";
+
+<DiagnosticsSheet
+  open={open}
+  onClose={() => setOpen(false)}
+  apiBaseUrl="https://api.example.com"
+  theme="light"
+  models={[
+    { label: "视觉模型", kind: "vision", model: "vision-primary" },
+    { label: "图像模型", kind: "image", model: "image-primary" },
+  ]}
+/>
+```
+
+## Development
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+## License
+
+MIT
