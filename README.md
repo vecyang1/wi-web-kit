@@ -110,6 +110,39 @@ import { DiagnosticsSheet } from "wi-web-kit/diagnostics";
 />
 ```
 
+### 6. `wi-web-kit/i18n` & `wi-i18n-audit`
+
+Zero-dependency i18next v4 JSON runtime (`{{var}}` interpolation, native `Intl.PluralRules` plural suffixes, `sanitizeLocalizedHtml`, declarative `data-i18n*` DOM binding, `[data-lang-switcher]` listbox controller, bidirectional `?lang=` + `popstate` URL sync preserving `history.state`, `window.__WI_I18N__` diagnostics snapshot, and `?i18n_debug=1` floating HUD) plus a standalone zero-relative-import browser ESM artifact (`lib/i18n-standalone.js`) for static Cloudflare Pages sites.
+
+```ts
+import { createI18n } from "wi-web-kit/i18n";
+
+export const i18n = createI18n({
+  locales: [
+    { id: "en", bcp47: "en-US", nativeLabel: "English", shortLabel: "EN" },
+    { id: "zh", bcp47: "zh-CN", nativeLabel: "简体中文", shortLabel: "中文" },
+  ],
+  defaultLocale: "en",
+  namespaces: ["common", "home"],
+  loadPath: "/locales/{{lng}}/{{ns}}.json?v=1.0.0",
+});
+await i18n.init();
+```
+
+Deterministic parity, placeholder, HTML safety, untranslated leak, and HTML/JS reference audit CLI (`wi-web-kit/i18n-audit` / `wi-i18n-audit`):
+
+```bash
+wi-i18n-audit \
+  --locales-dir public/locales \
+  --base en \
+  --locales en,zh,es,fr,ja,ko \
+  --namespaces common,home,portal,brand,legal \
+  --scan-html "public/**/*.html" \
+  --scan-js "public/assets/*.js" \
+  --write-manifest public/locales/manifest.json \
+  --json --strict
+```
+
 ## Development
 
 ```bash

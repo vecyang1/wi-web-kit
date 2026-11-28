@@ -1,7 +1,7 @@
 {
   "name": "wi-web-kit",
-  "version": "0.1.0",
-  "description": "Shared lightweight frontend platform kit for Cloudflare Pages + React/Vite apps: telemetry, Pages OTLP proxy, Turnstile loader, URL state sync, and minimalist diagnostics sheet.",
+  "version": "0.2.0",
+  "description": "Shared lightweight frontend platform kit for Cloudflare Pages + React/Vite apps: telemetry, Pages OTLP proxy, Turnstile loader, URL state sync, minimalist diagnostics sheet, and zero-dep i18n runtime + parity audit CLI.",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -16,6 +16,9 @@
     "LICENSE",
     "CHANGELOG.md"
   ],
+  "bin": {
+    "wi-i18n-audit": "./lib/i18n-audit-cli.js"
+  },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
@@ -42,11 +45,19 @@
     "./diagnostics": {
       "types": "./lib/diagnostics.d.ts",
       "import": "./lib/diagnostics.js"
+    },
+    "./i18n": {
+      "types": "./lib/i18n.d.ts",
+      "import": "./lib/i18n.js"
+    },
+    "./i18n-audit": {
+      "types": "./lib/i18n-audit.d.ts",
+      "import": "./lib/i18n-audit.js"
     }
   },
   "scripts": {
     "clean": "rm -rf lib dist",
-    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/build-standalone.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

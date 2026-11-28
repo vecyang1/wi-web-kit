@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-11-28
+
+- Added zero-dependency `wi-web-kit/i18n` subpath (`createI18n`, `normalizeLocale`, `resolveInitialLocale`, `interpolate`, `sanitizeLocalizedHtml`, native `Intl.PluralRules` v4 pluralization, `formatNumber`, `formatDate`, declarative `data-i18n*` DOM binding, `[data-lang-switcher]` keyboard/click controller, bidirectional `?lang=` + `popstate` URL sync composing `wi-web-kit/url-state`, read-only `window.__WI_I18N__` snapshot, and `?i18n_debug=1` inspection HUD).
+- Added self-contained browser ESM output `lib/i18n-standalone.js` (zero relative imports) for zero-bundler Cloudflare Pages static sites.
+- Added `wi-web-kit/i18n-audit` programmatic API and `wi-i18n-audit` CLI (`bin`) checking JSON validity, plural-aware key parity, `{{var}}` placeholder parity, HTML tag safety allowlist, empty/untranslated leak detection, HTML/JS code reference verification, and `--write-manifest` coverage output (exit codes `0`/`1`/`2`).
+
 ## 0.1.0 - 2026-11-28
 
 - Initial release of `wi-web-kit` with 5 tree-shakeable ESM + `.d.ts` sub-entrypoints:
