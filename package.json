@@ -1,6 +1,6 @@
 {
   "name": "wi-web-kit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Shared lightweight frontend platform kit for Cloudflare Pages + React/Vite apps: telemetry, Pages OTLP proxy, Turnstile loader, URL state sync, minimalist diagnostics sheet, and zero-dep i18n runtime + parity audit CLI, and content-hash asset stamping.",
   "type": "module",
   "sideEffects": false,
@@ -18,7 +18,8 @@
   ],
   "bin": {
     "wi-i18n-audit": "./lib/i18n-audit-cli.js",
-    "wi-asset-stamp": "./lib/asset-stamp-cli.js"
+    "wi-asset-stamp": "./lib/asset-stamp-cli.js",
+    "wi-enum-audit": "./lib/enum-audit-cli.js"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -55,6 +56,10 @@
       "types": "./lib/i18n-audit.d.ts",
       "import": "./lib/i18n-audit.js"
     },
+    "./enum-audit": {
+      "types": "./lib/enum-audit.d.ts",
+      "import": "./lib/enum-audit.js"
+    },
     "./asset-stamp": {
       "types": "./lib/asset-stamp.d.ts",
       "import": "./lib/asset-stamp.js"
@@ -62,7 +67,7 @@
   },
   "scripts": {
     "clean": "rm -rf lib dist",
-    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/build-standalone.mjs",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/build-standalone.mjs && chmod +x lib/*-cli.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

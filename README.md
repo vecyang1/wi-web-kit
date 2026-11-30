@@ -168,6 +168,44 @@ wi-asset-stamp --root public --check   # exit 1 when any stamp is stale; use in 
 Exit codes: `0` pass or stamped, `1` stale/unversioned references or missing
 targets, `2` no references found or a reference cycle.
 
+### 8. `wi-enum-audit` (enum single source)
+
+An option list (categories, plans, regions, statuses) lives in server code and then gets copied by hand into `<select>`s, checkboxes, client arrays, label maps and every locale catalog. Each copy drifts on its own, and copy such as "coming soon" or "six categories" goes stale while the data moves on. `wi-enum-audit` reads the enum from its source (an ESM export or a JSON path) and grades every declared copy against it. It also bans static availability copy that should be derived from data.
+
+```bash
+wi-enum-audit --cwd .            # reads ./enum-audit.config.json; exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE
+wi-enum-audit --json             # machine-readable report (surfaces, missing/extra, banned hits)
+```
+
+```json
+{
+  "enums": [{
+    "name": "categories",
+    "source": { "module": "functions/api/_lib/categories.js", "export": "CATEGORY_KEYS" },
+    "subsets": { "featured": { "module": "functions/api/_lib/categories.js", "export": "FEATURED_CATEGORY_KEYS" } },
+    "surfaces": [
+      { "kind": "html-select", "files": "public/**/*.html", "name": "category" },
+      { "kind": "html-checkboxes", "files": "public/**/*.html", "name": "categories" },
+      { "kind": "html-attr", "files": "public/index.html", "attr": "data-category-tab", "expect": ["all", "@featured"] },
+      { "kind": "js-array", "file": "public/assets/app.js", "variable": "VALID_CATEGORIES", "expect": ["all", "@all"] },
+      { "kind": "js-object-keys", "file": "public/assets/live-drops.js", "variable": "CATEGORY_LABELS" },
+      { "kind": "locale-keys", "localesDir": "public/locales", "namespace": "common", "keys": ["categories.{key}", "categories.short_{key}"] }
+    ]
+  }],
+  "bannedCopy": {
+    "files": "public/**/*.{html,js,json,txt}",
+    "exclude": ["public/assets/vendor/**"],
+    "rules": [{ "id": "coming-soon", "regex": "coming soon|opening soon", "flags": "i", "reason": "derive availability from data" }]
+  }
+}
+```
+
+- `expect` defaults to the full source list in order; `"@all"` and `"@<subset>"` expand inside a list with literals.
+- Checkboxes are graded per `<form>`; every `<select name>` is graded on its own.
+- Label maps are read at the top level only (nested `{ defaultValue }` objects and comments are ignored).
+- A surface that matches nothing, a missing source or a missing config is INCONCLUSIVE, never PASS. Every run prints how many surfaces and files it graded.
+- `lint-map-gate` (layer `ui-design-perf`) runs it automatically when `enum-audit.config.json` exists; `wi-enum-audit` must be on PATH (`npm run build && ln -sf "$PWD/lib/enum-audit-cli.js" ~/.local/bin/wi-enum-audit`).
+
 ## Development
 
 ```bash

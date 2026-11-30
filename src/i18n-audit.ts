@@ -20,21 +20,21 @@ const DEFAULT_BCP47: Record<string, string> = {
   it: "it-IT",
 };
 
+/**
+ * Generic proper nouns that stay identical across locales. Product and company names
+ * belong to the consuming project: pass them with --allow-identical (or allowIdentical).
+ */
 const DEFAULT_ALLOW_IDENTICAL = [
-  "Acme",
-  "Acme LLC",
   "TikTok",
   "Instagram",
   "YouTube",
   "Pinterest",
   "SPF / DKIM / DMARC",
-  "AcmeShop",
   "USPS",
   "UPS",
   "FedEx",
   "DHL",
   "17TRACK",
-  "hello@example.com",
 ];
 
 export interface I18nAuditFinding {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 - 2026-11-30
+
+- Added `wi-web-kit/enum-audit` and the `wi-enum-audit` CLI: grades every copy of an enum (HTML `<select>` options, checkbox groups per form, HTML attributes, client arrays, label-map keys, locale keys in every catalog) against its source export or JSON path, and bans static availability copy (for example "coming soon") through configurable rules. A surface that matches nothing is INCONCLUSIVE. On its first project it replaced a hand-written test and, against mutated copies, named a dropped option, a missing locale label and a reintroduced "coming soon" by file and line.
+- `wi-i18n-audit`: the default identical-string allowlist keeps only generic platform and carrier names; product and company names now come from the consuming project (`--allow-identical`). Test fixtures use neutral names.
+- `npm run build` now keeps the CLI files executable; a rebuild used to strip the bit and break `~/.local/bin` links to `lib/*-cli.js`.
+
 ## 0.3.0 - 2026-11-28
 
 - `wi-i18n-audit`: new rules `html_default_drift` and `default_value_drift` compare inline base-locale copy (HTML text, markup, attributes, and `t()`/`tHtml()` `defaultValue` literals) with the base catalog; `defaultsGraded` reports the denominator; `--no-check-defaults` opts out. On its first run against a production site it found 5 drifts, 4 of them English strings visitors saw.
