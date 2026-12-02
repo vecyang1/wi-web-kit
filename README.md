@@ -59,6 +59,23 @@ export const onRequestPost = createHyperdxTelemetryHandler({
 });
 ```
 
+### 2b. `wi-web-kit/pages-auth`
+
+Zero-dependency Cloudflare Pages Functions auth & HTTP primitives for Better Auth v1.7+ on D1:
+- Native Web Crypto PBKDF2-SHA256 (`hashPasswordPbkdf2` / `verifyPasswordPbkdf2`, `100,000` iterations, `<2ms` CPU in `workerd` — avoids Workers Free `Error 1102` scrypt timeouts)
+- Guest zero-DB fast-path cookie detection (`hasSessionCookie`), Bearer / `X-API-Key` extraction (`extractBearerOrApiKey`), `@better-auth/api-key` SHA-256 base64url lookup hashing (`hashApiKeyForLookup`)
+- Fail-closed secret/origin helpers (`resolveAuthSecret`, `buildTrustedOrigins`, `isLocalOrigin`, `resolveRequestOrigin`) and no-store JSON/body helpers (`jsonResponse`, `errorResponse`, `parseJsonObjectBody`, `extractParam`)
+- Neutral Chinese error copy base (`ZH_AUTH_ERROR_OVERRIDES`) for `@better-auth/i18n`
+
+```ts
+import {
+  ZH_AUTH_ERROR_OVERRIDES,
+  hashPasswordPbkdf2,
+  hasSessionCookie,
+  verifyPasswordPbkdf2,
+} from "wi-web-kit/pages-auth";
+```
+
 ### 3. `wi-web-kit/turnstile`
 
 Single-script Cloudflare Turnstile invisible challenge loader and token fetcher with graceful degradation on local dev (`localhost` / `127.0.0.1`) or when `siteKey` is unconfigured.

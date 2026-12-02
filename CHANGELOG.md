@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 - 2026-12-02
+
+- Added zero-dependency `wi-web-kit/pages-auth` subpath (`hashPasswordPbkdf2`, `verifyPasswordPbkdf2`, `hasSessionCookie`, `extractBearerOrApiKey`, `hashApiKeyForLookup`, `isLocalOrigin`, `resolveRequestOrigin`, `resolveAuthSecret`, `buildTrustedOrigins`, `jsonResponse`, `errorResponse`, `parseJsonObjectBody`, `extractParam`, and `ZH_AUTH_ERROR_OVERRIDES` for `@better-auth/i18n`).
+
 ## 0.4.0 - 2026-11-30
 
 - Added `wi-web-kit/enum-audit` and the `wi-enum-audit` CLI: grades every copy of an enum (HTML `<select>` options, checkbox groups per form, HTML attributes, client arrays, label-map keys, locale keys in every catalog) against its source export or JSON path, and bans static availability copy (for example "coming soon") through configurable rules. A surface that matches nothing is INCONCLUSIVE. On its first project it replaced a hand-written test and, against mutated copies, named a dropped option, a missing locale label and a reintroduced "coming soon" by file and line.

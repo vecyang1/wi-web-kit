@@ -1,7 +1,7 @@
 {
   "name": "wi-web-kit",
-  "version": "0.4.0",
-  "description": "Shared lightweight frontend platform kit for Cloudflare Pages + React/Vite apps: telemetry, Pages OTLP proxy, Turnstile loader, URL state sync, minimalist diagnostics sheet, and zero-dep i18n runtime + parity audit CLI, and content-hash asset stamping.",
+  "version": "0.5.0",
+  "description": "Shared lightweight frontend and Cloudflare Pages platform kit: telemetry, Pages OTLP proxy, Pages Better Auth D1 edge helpers, Turnstile loader, URL state sync, minimalist diagnostics sheet, zero-dep i18n runtime + audit CLI, enum audit, and content-hash asset stamping.",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -35,6 +35,10 @@
     "./pages-telemetry": {
       "types": "./lib/pages-telemetry.d.ts",
       "import": "./lib/pages-telemetry.js"
+    },
+    "./pages-auth": {
+      "types": "./lib/pages-auth.d.ts",
+      "import": "./lib/pages-auth.js"
     },
     "./turnstile": {
       "types": "./lib/turnstile.d.ts",
