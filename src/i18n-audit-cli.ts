@@ -12,8 +12,11 @@ Options:
   --base <locale>            Base locale id (default: en)
   --locales <a,b,c>          Comma-separated locales to verify (default: auto-discover)
   --namespaces <a,b,c>       Comma-separated namespaces to verify (default: auto-discover)
-  --scan-html <glob>         HTML glob(s) to scan for data-i18n* keys (repeatable or comma-separated)
-  --scan-js <glob>           JS/TS glob(s) to scan for t()/tHtml() keys (repeatable or comma-separated)
+  --scan-html <dir|glob>     HTML dir/glob(s) to scan for data-i18n* keys (repeatable or comma-separated)
+  --scan-js <dir|glob>       JS/TS dir/glob(s) to scan for t()/tHtml() keys (repeatable or comma-separated)
+  --scan-py <dir|glob>       Python dir/glob(s) to scan for t()/localize()/translate() keys
+  --ban-hardcoded-cjk <path> Fail if migrated HTML/JS/TS/Python dir/glob(s) contain hardcoded CJK strings
+  --allow-cjk <glob>         Relative path glob(s) exempt from --ban-hardcoded-cjk (for burn-down)
   --allow-identical <list>   Comma-separated strings allowed to stay identical to base
   --write-manifest <path>    Write coverage manifest JSON for UI observability
   --cwd <dir>                Working directory for relative paths (default: process.cwd())
@@ -43,6 +46,9 @@ export function runI18nAuditCli(argv: readonly string[]): number {
   let namespaces: string[] | undefined;
   const scanHtml: string[] = [];
   const scanJs: string[] = [];
+  const scanPy: string[] = [];
+  const banHardcodedCjk: string[] = [];
+  const allowCjkPaths: string[] = [];
   const allowIdentical: string[] = [];
   let writeManifest: string | undefined;
   let cwd = process.cwd();
@@ -73,6 +79,12 @@ export function runI18nAuditCli(argv: readonly string[]): number {
       scanHtml.push(...splitList(argv[++i]));
     } else if (arg === "--scan-js" && argv[i + 1]) {
       scanJs.push(...splitList(argv[++i]));
+    } else if (arg === "--scan-py" && argv[i + 1]) {
+      scanPy.push(...splitList(argv[++i]));
+    } else if (arg === "--ban-hardcoded-cjk" && argv[i + 1]) {
+      banHardcodedCjk.push(...splitList(argv[++i]));
+    } else if (arg === "--allow-cjk" && argv[i + 1]) {
+      allowCjkPaths.push(...splitList(argv[++i]));
     } else if (arg === "--allow-identical" && argv[i + 1]) {
       allowIdentical.push(...splitList(argv[++i]));
     } else if (arg === "--write-manifest" && argv[i + 1]) {
@@ -98,6 +110,9 @@ export function runI18nAuditCli(argv: readonly string[]): number {
     cwd,
     scanHtml,
     scanJs,
+    scanPy,
+    banHardcodedCjk,
+    allowCjkPaths,
     allowIdentical,
     writeManifest,
     strict,

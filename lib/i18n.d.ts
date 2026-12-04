@@ -1,4 +1,4 @@
-export declare const WI_I18N_VERSION = "0.2.0";
+export declare const WI_I18N_VERSION = "0.7.0";
 export interface LocaleMeta {
     /** Short canonical app locale id, e.g. "en", "zh", "es", "fr", "ja", "ko" */
     id: string;
@@ -51,6 +51,12 @@ export interface CreateI18nOptions {
     resources?: Record<string, Record<string, TranslationDict>>;
     urlParam?: string | false;
     storageKey?: string | false;
+    /** Optional cookie name synced on init/setLocale/popstate (e.g. "dr_lang"); false/omitted disables cookies. */
+    cookieName?: string | false;
+    /** Cookie lifetime in days when cookieName is set. Default: 365. */
+    cookieMaxAgeDays?: number;
+    /** Cookie SameSite attribute when cookieName is set. Default: "Lax". */
+    cookieSameSite?: "Lax" | "Strict" | "None";
     allowedHtmlTags?: readonly string[];
     onLocaleChange?: (event: LocaleChangeEvent) => void;
     onMissingKey?: (event: MissingKeyEvent) => void;
@@ -86,14 +92,19 @@ export declare function normalizeLocale(raw: string | null | undefined, locales:
 export declare function resolveInitialLocale(opts: {
     urlSearch?: string;
     urlParam?: string | false;
+    cookieValue?: string | null;
     storageValue?: string | null;
     navigatorLanguages?: readonly string[];
     locales: readonly LocaleMeta[];
     defaultLocale: string;
 }): {
     locale: string;
-    source: "url" | "storage" | "navigator" | "default";
+    source: "url" | "cookie" | "storage" | "navigator" | "default";
 };
 export declare function interpolate(template: string, params?: Record<string, unknown>, escapeValues?: boolean): string;
 export declare function sanitizeLocalizedHtml(rawHtml: string, allowedTags?: readonly string[], docRef?: Document): string;
 export declare function createI18n(options: CreateI18nOptions): I18nClient;
+export declare function initI18n(options: CreateI18nOptions, root?: ParentNode): Promise<I18nClient>;
+export declare function getDefaultI18n(): I18nClient | null;
+export declare function t(key: string, params?: Record<string, string | number | boolean | undefined>): string;
+export declare function tHtml(key: string, params?: Record<string, string | number | boolean | undefined>): string;

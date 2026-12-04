@@ -1,6 +1,6 @@
 import { writeSearchParams } from "./url-state.js";
 
-export const WI_I18N_VERSION = "0.2.0";
+export const WI_I18N_VERSION = "0.7.0";
 
 export interface LocaleMeta {
   /** Short canonical app locale id, e.g. "en", "zh", "es", "fr", "ja", "ko" */
@@ -60,6 +60,12 @@ export interface CreateI18nOptions {
   resources?: Record<string, Record<string, TranslationDict>>;
   urlParam?: string | false;
   storageKey?: string | false;
+  /** Optional cookie name synced on init/setLocale/popstate (e.g. "dr_lang"); false/omitted disables cookies. */
+  cookieName?: string | false;
+  /** Cookie lifetime in days when cookieName is set. Default: 365. */
+  cookieMaxAgeDays?: number;
+  /** Cookie SameSite attribute when cookieName is set. Default: "Lax". */
+  cookieSameSite?: "Lax" | "Strict" | "None";
   allowedHtmlTags?: readonly string[];
   onLocaleChange?: (event: LocaleChangeEvent) => void;
   onMissingKey?: (event: MissingKeyEvent) => void;
@@ -139,11 +145,12 @@ export function normalizeLocale(
 export function resolveInitialLocale(opts: {
   urlSearch?: string;
   urlParam?: string | false;
+  cookieValue?: string | null;
   storageValue?: string | null;
   navigatorLanguages?: readonly string[];
   locales: readonly LocaleMeta[];
   defaultLocale: string;
-}): { locale: string; source: "url" | "storage" | "navigator" | "default" } {
+}): { locale: string; source: "url" | "cookie" | "storage" | "navigator" | "default" } {
   const { locales, defaultLocale } = opts;
   const paramName = opts.urlParam === false ? "" : (opts.urlParam ?? "lang");
 
@@ -154,6 +161,11 @@ export function resolveInitialLocale(opts: {
       const matched = matchLocaleOrNull(rawUrl, locales);
       if (matched) return { locale: matched, source: "url" };
     }
+  }
+
+  if (opts.cookieValue && opts.cookieValue.trim()) {
+    const matched = matchLocaleOrNull(opts.cookieValue, locales);
+    if (matched) return { locale: matched, source: "cookie" };
   }
 
   if (opts.storageValue && opts.storageValue.trim()) {
@@ -326,6 +338,20 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
   const defaultNamespace = options.defaultNamespace ?? namespaces[0] ?? "common";
   const urlParam = options.urlParam === false ? false : (options.urlParam ?? "lang");
   const storageKey = options.storageKey === false ? false : (options.storageKey ?? "wi_lang");
+  const cookieName =
+    typeof options.cookieName === "string" && options.cookieName.trim()
+      ? options.cookieName.trim()
+      : false;
+  const cookieMaxAgeSec =
+    typeof options.cookieMaxAgeDays === "number" &&
+    Number.isFinite(options.cookieMaxAgeDays) &&
+    options.cookieMaxAgeDays > 0
+      ? Math.max(1, Math.floor(options.cookieMaxAgeDays * 86400))
+      : 365 * 86400;
+  const cookieSameSite =
+    options.cookieSameSite === "Strict" || options.cookieSameSite === "None"
+      ? options.cookieSameSite
+      : "Lax";
   const allowedHtmlTags = options.allowedHtmlTags ?? DEFAULT_ALLOWED_HTML_TAGS;
   const globalSnapshotKey =
     options.globalSnapshotKey === false ? false : (options.globalSnapshotKey ?? "__WI_I18N__");
@@ -403,6 +429,37 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
       getWin()?.localStorage?.setItem(storageKey, loc);
     } catch {
       // Ignore storage errors (private browsing / quota)
+    }
+  };
+
+  const readCookie = (): string | null => {
+    if (!cookieName) return null;
+    try {
+      const raw = getDoc()?.cookie;
+      if (!raw) return null;
+      for (const part of raw.split(";")) {
+        const eq = part.indexOf("=");
+        if (eq <= 0) continue;
+        if (part.slice(0, eq).trim() === cookieName) {
+          return decodeURIComponent(part.slice(eq + 1).trim());
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeCookie = (loc: string): void => {
+    if (!cookieName) return;
+    try {
+      const doc = getDoc();
+      if (!doc) return;
+      const secure =
+        cookieSameSite === "None" || getWin()?.location?.protocol === "https:" ? "; Secure" : "";
+      doc.cookie = `${cookieName}=${encodeURIComponent(loc)}; Path=/; Max-Age=${cookieMaxAgeSec}; SameSite=${cookieSameSite}${secure}`;
+    } catch {
+      // Ignore cookie write errors
     }
   };
 
@@ -936,6 +993,7 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
     applyHtmlLang(target);
     if (source === "user" || source === "api" || source === "popstate") {
       writeStorage(target);
+      writeCookie(target);
     }
     if (opts?.syncUrl !== false && source !== "popstate") {
       syncUrlLocale(target, opts?.pushHistory ?? source === "user");
@@ -1083,8 +1141,9 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
     boundRoot = root ?? doc;
 
     const resolved = resolveInitialLocale({
-      urlSearch: win?.location.search ?? "",
+      urlSearch: win?.location?.search ?? "",
       urlParam,
+      cookieValue: readCookie(),
       storageValue: readStorage(),
       navigatorLanguages:
         win?.navigator?.languages && win.navigator.languages.length > 0
@@ -1097,6 +1156,9 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
     });
 
     currentLocale = resolved.locale;
+    if (cookieName) {
+      writeCookie(currentLocale);
+    }
 
     const hasDomBindings = Boolean(boundRoot?.querySelector?.("[data-i18n],[data-i18n-html]"));
     const shouldDeferDefault =
@@ -1160,6 +1222,7 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
             void setLocale(resolvedPop, { source: "popstate", syncUrl: false });
           } else {
             writeStorage(resolvedPop);
+            writeCookie(resolvedPop);
           }
         };
         win.addEventListener("popstate", onPopState);
@@ -1168,7 +1231,7 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
     }
 
     if (win) {
-      const qp = new URLSearchParams(win.location.search);
+      const qp = new URLSearchParams(win.location?.search ?? "");
       if (qp.get("i18n_debug") === "1") {
         mountDebugHud(true);
       }
@@ -1200,11 +1263,14 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
     debugActive = false;
     listeners.clear();
     initialized = false;
+    if (defaultClient === client) {
+      defaultClient = null;
+    }
   };
 
   void initialized;
 
-  return {
+  const client: I18nClient = {
     init,
     getLocale: () => currentLocale,
     getLocaleMeta,
@@ -1221,4 +1287,39 @@ export function createI18n(options: CreateI18nOptions): I18nClient {
     mountDebugHud,
     destroy,
   };
+  return client;
+}
+
+let defaultClient: I18nClient | null = null;
+
+export async function initI18n(
+  options: CreateI18nOptions,
+  root?: ParentNode,
+): Promise<I18nClient> {
+  const client = createI18n(options);
+  defaultClient = client;
+  await client.init(root);
+  return client;
+}
+
+export function getDefaultI18n(): I18nClient | null {
+  return defaultClient;
+}
+
+export function t(
+  key: string,
+  params?: Record<string, string | number | boolean | undefined>,
+): string {
+  if (defaultClient) return defaultClient.t(key, params);
+  const raw = typeof params?.defaultValue === "string" ? params.defaultValue : key;
+  return interpolate(raw, params, false);
+}
+
+export function tHtml(
+  key: string,
+  params?: Record<string, string | number | boolean | undefined>,
+): string {
+  if (defaultClient) return defaultClient.tHtml(key, params);
+  const raw = typeof params?.defaultValue === "string" ? params.defaultValue : key;
+  return sanitizeLocalizedHtml(interpolate(raw, params, true));
 }

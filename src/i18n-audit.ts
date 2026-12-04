@@ -11,6 +11,8 @@ const UNSAFE_HTML_ATTR_RE = /\bon[a-z]+\s*=|javascript:|vbscript:|data:/i;
 const DEFAULT_BCP47: Record<string, string> = {
   en: "en-US",
   zh: "zh-CN",
+  "zh-TW": "zh-Hant-TW",
+  "zh-HK": "zh-Hant-HK",
   es: "es-ES",
   fr: "fr-FR",
   ja: "ja-JP",
@@ -18,7 +20,32 @@ const DEFAULT_BCP47: Record<string, string> = {
   de: "de-DE",
   pt: "pt-BR",
   it: "it-IT",
+  vi: "vi-VN",
+  th: "th-TH",
+  id: "id-ID",
+  ar: "ar-SA",
+  ru: "ru-RU",
+  tr: "tr-TR",
+  nl: "nl-NL",
+  pl: "pl-PL",
 };
+
+const SKIP_WALK_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "vendor",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".scratch",
+  "dist",
+]);
+
+const CJK_RE = /[\u4e00-\u9fff]/;
+const DEFAULT_CJK_SCAN_EXTS = new Set([".html", ".js", ".mjs", ".ts", ".tsx", ".py"]);
+const MAX_CJK_FINDINGS_PER_FILE = 25;
 
 /**
  * Generic proper nouns that stay identical across locales. Product and company names
@@ -76,6 +103,9 @@ export interface AuditI18nOptions {
   cwd?: string;
   scanHtml?: readonly string[];
   scanJs?: readonly string[];
+  scanPy?: readonly string[];
+  banHardcodedCjk?: readonly string[];
+  allowCjkPaths?: readonly string[];
   allowedHtmlTags?: readonly string[];
   allowIdentical?: readonly string[];
   writeManifest?: string;
@@ -157,9 +187,32 @@ function globToRegex(pattern: string): RegExp {
   return new RegExp(re);
 }
 
-function expandGlobs(cwd: string, patterns: readonly string[]): string[] {
+function expandGlobs(cwd: string, patterns: readonly string[], defaultDirGlobs?: readonly string[]): string[] {
   if (patterns.length === 0) return [];
-  const regexes = patterns.map(globToRegex);
+  const normalizedPatterns: string[] = [];
+  for (const rawPattern of patterns) {
+    const clean = rawPattern.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+    if (!clean) continue;
+    const hasGlob = /[*?]/.test(clean);
+    if (!hasGlob && defaultDirGlobs && defaultDirGlobs.length > 0) {
+      const candidate = path.resolve(cwd, clean);
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+          const prefix = clean === "." ? "" : `${clean}/`;
+          for (const dg of defaultDirGlobs) {
+            normalizedPatterns.push(`${prefix}${dg}`);
+          }
+          continue;
+        }
+      } catch {
+        // Fall through to exact pattern matching
+      }
+    }
+    normalizedPatterns.push(clean);
+  }
+  if (normalizedPatterns.length === 0) return [];
+
+  const regexes = normalizedPatterns.map(globToRegex);
   const matched: string[] = [];
 
   const walk = (dir: string, relBase: string) => {
@@ -170,7 +223,7 @@ function expandGlobs(cwd: string, patterns: readonly string[]): string[] {
       return;
     }
     for (const ent of entries) {
-      if (ent.name === "node_modules" || ent.name === ".git" || ent.name === "vendor") continue;
+      if (SKIP_WALK_DIRS.has(ent.name)) continue;
       const full = path.join(dir, ent.name);
       const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
       if (ent.isDirectory()) {
@@ -184,7 +237,7 @@ function expandGlobs(cwd: string, patterns: readonly string[]): string[] {
   };
 
   walk(cwd, "");
-  return matched.sort();
+  return [...new Set(matched)].sort();
 }
 
 function extractHtmlKeys(content: string, defaultNs: string): Array<{ ns: string; key: string }> {
@@ -242,6 +295,110 @@ function extractJsKeys(content: string, defaultNs: string): Array<{ ns: string; 
     }
   }
   return out;
+}
+
+function stripPythonComments(content: string): string {
+  return content
+    .split(/\r?\n/)
+    .map((line) => (line.trimStart().startsWith("#") ? "" : line))
+    .join("\n");
+}
+
+function extractPyKeys(content: string, defaultNs: string): Array<{ ns: string; key: string }> {
+  const out: Array<{ ns: string; key: string }> = [];
+  const cleaned = stripPythonComments(content);
+  const callRe =
+    /(?:^|[^a-zA-Z0-9_])(?:t|localize|translate|localized_error|localized_error_payload)\(\s*(?:key\s*=\s*)?["']([a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+|[a-zA-Z0-9_-]+\.[a-zA-Z0-9_.-]+)["']\s*[,)]/g;
+  let m: RegExpExecArray | null;
+  while ((m = callRe.exec(cleaned)) !== null) {
+    const raw = m[1];
+    if (
+      raw.endsWith(".") ||
+      raw.endsWith(":") ||
+      raw.startsWith("http:") ||
+      raw.startsWith("https:") ||
+      raw.endsWith(".json") ||
+      raw.endsWith(".py") ||
+      raw.endsWith(".js") ||
+      raw.endsWith(".html")
+    ) {
+      continue;
+    }
+    const idx = raw.indexOf(":");
+    if (idx > 0) {
+      out.push({ ns: raw.slice(0, idx), key: raw.slice(idx + 1) });
+    } else {
+      out.push({ ns: defaultNs, key: raw });
+    }
+  }
+  return out;
+}
+
+function extractPyDefaults(content: string, defaultNs: string): InlineDefault[] {
+  const out: InlineDefault[] = [];
+  const cleaned = stripPythonComments(content);
+  const callRe =
+    /(?:^|[^a-zA-Z0-9_])(t|localize|translate)\(\s*(?:key\s*=\s*)?(["'])([a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+)\2([^)\n]*)\)/g;
+  const defaultRe = /\bdefault(?:_value)?\s*=\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/;
+  let m: RegExpExecArray | null;
+  while ((m = callRe.exec(cleaned)) !== null) {
+    const dm = defaultRe.exec(m[4]);
+    if (!dm) continue;
+    const value = unquoteJsLiteral(dm[1]);
+    if (value === null) continue;
+    const { ns, key } = splitNsKey(m[3], defaultNs);
+    out.push({ ns, key, value, where: `${m[1]}("${m[3]}") default` });
+  }
+  return out;
+}
+
+function scanHardcodedCjkLines(filePath: string, content: string): Array<{ line: number; text: string }> {
+  const ext = path.extname(filePath).toLowerCase();
+  const hits: Array<{ line: number; text: string }> = [];
+  let sanitized = content;
+
+  // Replace comments/docstrings/style blocks with newline-preserving spaces so line numbers remain exact.
+  const preserveNewlines = (match: string): string => match.replace(/[^\n]/g, " ");
+  if (ext === ".html") {
+    sanitized = sanitized
+      .replace(/<!--[\s\S]*?-->/g, preserveNewlines)
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, preserveNewlines);
+  } else if (ext === ".py") {
+    sanitized = sanitized
+      .replace(/"""[\s\S]*?"""/g, preserveNewlines)
+      .replace(/'''[\s\S]*?'''/g, preserveNewlines);
+  } else {
+    sanitized = sanitized.replace(/\/\*[\s\S]*?\*\//g, preserveNewlines);
+  }
+
+  const lines = sanitized.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (ext === ".py" && trimmed.startsWith("#")) continue;
+    if (ext !== ".py" && ext !== ".html" && (trimmed.startsWith("//") || trimmed.startsWith("*"))) {
+      continue;
+    }
+    // Strip trailing single-line comments before testing
+    let codePart = raw;
+    if (ext === ".py") {
+      codePart = raw.replace(/(^|\s)#.*$/, "");
+    } else if (ext !== ".html") {
+      codePart = raw.replace(/(^|\s)\/\/.*$/, "");
+    }
+    // Allow explicit locale metadata labels (switcher native names)
+    if (
+      /\bdata-lang-option\s*=/.test(codePart) ||
+      /\b(?:nativeLabel|shortLabel|native_name|chinese_name)\s*[:=]/.test(codePart)
+    ) {
+      continue;
+    }
+    if (CJK_RE.test(codePart)) {
+      hits.push({ line: i + 1, text: trimmed.slice(0, 80) });
+    }
+  }
+  return hits;
 }
 
 /*
@@ -704,8 +861,8 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
     };
   }
 
-  // 3. Code reference scan (HTML + JS -> assert referenced keys exist in base locale)
-  const htmlFiles = expandGlobs(cwd, options.scanHtml ?? []);
+  // 3. Code reference scan (HTML + JS + Python -> assert referenced keys exist in base locale)
+  const htmlFiles = expandGlobs(cwd, options.scanHtml ?? [], ["**/*.html"]);
   for (const f of htmlFiles) {
     const content = fs.readFileSync(f, "utf8");
     const refs = extractHtmlKeys(content, namespaces[0]);
@@ -725,7 +882,7 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
     }
   }
 
-  const jsFiles = expandGlobs(cwd, options.scanJs ?? []);
+  const jsFiles = expandGlobs(cwd, options.scanJs ?? [], ["**/*.js", "**/*.mjs", "**/*.ts", "**/*.tsx"]);
   for (const f of jsFiles) {
     const content = fs.readFileSync(f, "utf8");
     const refs = extractJsKeys(content, namespaces[0]);
@@ -745,7 +902,27 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
     }
   }
 
-  // 4. Default-copy drift (inline base-locale copy in HTML/JS must equal the base catalog)
+  const pyFiles = expandGlobs(cwd, options.scanPy ?? [], ["**/*.py"]);
+  for (const f of pyFiles) {
+    const content = fs.readFileSync(f, "utf8");
+    const refs = extractPyKeys(content, namespaces[0]);
+    for (const ref of refs) {
+      const nsMap = baseNsMaps.get(ref.ns);
+      if (!nsMap || !baseHasKeyOrPlural(nsMap, ref.key)) {
+        findings.push({
+          severity: "error",
+          rule: "missing_referenced_key",
+          locale: baseLocale,
+          namespace: ref.ns,
+          key: ref.key,
+          file: path.relative(cwd, f),
+          message: `Python references missing key "${ref.ns}:${ref.key}" in ${path.relative(cwd, f)}`,
+        });
+      }
+    }
+  }
+
+  // 4. Default-copy drift (inline base-locale copy in HTML/JS/Python must equal the base catalog)
   const checkDefaults = options.checkDefaults !== false;
   let defaultsGraded = 0;
   if (checkDefaults) {
@@ -756,6 +933,9 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
     for (const f of jsFiles) {
       sources.push({ file: f, defaults: extractJsDefaults(fs.readFileSync(f, "utf8"), namespaces[0]), rule: "default_value_drift" });
     }
+    for (const f of pyFiles) {
+      sources.push({ file: f, defaults: extractPyDefaults(fs.readFileSync(f, "utf8"), namespaces[0]), rule: "default_value_drift" });
+    }
     for (const src of sources) {
       for (const d of src.defaults) {
         const nsMap = baseNsMaps.get(d.ns);
@@ -763,7 +943,7 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
         const candidates = baseCandidates(nsMap, d.key);
         if (candidates.length === 0) continue; // reported by missing_referenced_key
         // HTML shows the rendered text, so a templated catalog value cannot be compared with it.
-        // JS defaultValue literals are templates themselves and are compared as-is.
+        // JS/Python defaultValue literals are templates themselves and are compared as-is.
         if (src.rule === "html_default_drift" && candidates.some((c) => c.includes("{{"))) continue;
         defaultsGraded += 1;
         const inline = normalizeCopy(d.value);
@@ -776,6 +956,42 @@ export function auditI18n(options: AuditI18nOptions): AuditI18nResult {
           key: d.key,
           file: path.relative(cwd, src.file),
           message: `Inline ${d.where} in ${path.relative(cwd, src.file)} differs from ${baseLocale}/${d.ns}.json "${d.key}": inline "${inline.slice(0, 90)}" vs catalog "${normalizeCopy(candidates[0]).slice(0, 90)}"`,
+        });
+      }
+    }
+  }
+
+  // 5. Optional strict gate: ban hardcoded CJK strings in migrated code surfaces
+  const cjkTargets = expandGlobs(
+    cwd,
+    options.banHardcodedCjk ?? [],
+    ["**/*.html", "**/*.js", "**/*.mjs", "**/*.ts", "**/*.tsx", "**/*.py"],
+  );
+  if (cjkTargets.length > 0) {
+    const allowCjkRegexes = (options.allowCjkPaths ?? []).map(globToRegex);
+    const resolvedLocalesPrefix = `${localesDir}${path.sep}`;
+    for (const f of cjkTargets) {
+      if (f === localesDir || f.startsWith(resolvedLocalesPrefix)) continue;
+      if (!DEFAULT_CJK_SCAN_EXTS.has(path.extname(f).toLowerCase())) continue;
+      const relPosix = path.relative(cwd, f).replace(/\\/g, "/");
+      if (allowCjkRegexes.some((rx) => rx.test(relPosix))) continue;
+      const hits = scanHardcodedCjkLines(f, fs.readFileSync(f, "utf8"));
+      for (const hit of hits.slice(0, MAX_CJK_FINDINGS_PER_FILE)) {
+        findings.push({
+          severity: "error",
+          rule: "hardcoded_cjk",
+          locale: baseLocale,
+          file: `${relPosix}:${hit.line}`,
+          message: `Hardcoded CJK string in ${relPosix}:${hit.line}: "${hit.text}"`,
+        });
+      }
+      if (hits.length > MAX_CJK_FINDINGS_PER_FILE) {
+        findings.push({
+          severity: "error",
+          rule: "hardcoded_cjk",
+          locale: baseLocale,
+          file: relPosix,
+          message: `${hits.length - MAX_CJK_FINDINGS_PER_FILE} additional hardcoded CJK line(s) omitted in ${relPosix}`,
         });
       }
     }

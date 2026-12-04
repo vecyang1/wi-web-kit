@@ -176,7 +176,9 @@ import { DiagnosticsSheet } from "wi-web-kit/diagnostics";
 
 ### 6. `wi-web-kit/i18n` & `wi-i18n-audit`
 
-Zero-dependency i18next v4 JSON runtime (`{{var}}` interpolation, native `Intl.PluralRules` plural suffixes, `sanitizeLocalizedHtml`, declarative `data-i18n*` DOM binding, `[data-lang-switcher]` listbox controller, bidirectional `?lang=` + `popstate` URL sync preserving `history.state`, `window.__WI_I18N__` diagnostics snapshot, and `?i18n_debug=1` floating HUD) plus a standalone zero-relative-import browser ESM artifact (`lib/i18n-standalone.js`) for static Cloudflare Pages sites.
+Zero-dependency i18next v4 JSON runtime (`{{var}}` interpolation, native `Intl.PluralRules` plural suffixes, `sanitizeLocalizedHtml`, declarative `data-i18n*` DOM binding, `[data-lang-switcher]` listbox controller, bidirectional `?lang=` + `popstate` URL sync preserving `history.state`, optional `cookieName` sync for SSR/FastAPI/Better Auth, `window.__WI_I18N__` diagnostics snapshot, and `?i18n_debug=1` floating HUD) plus two zero-relative-import browser bundles:
+- `lib/i18n-standalone.js` (ESM for static module scripts)
+- `lib/i18n-standalone.iife.js` (IIFE exposing `window.WiI18n` with `createI18n`, `initI18n`, `t`, `tHtml`, etc. for classic `<script defer>` pages, `<= 7.0 KB` gzipped)
 
 ```ts
 import { createI18n } from "wi-web-kit/i18n";
@@ -189,11 +191,12 @@ export const i18n = createI18n({
   defaultLocale: "en",
   namespaces: ["common", "home"],
   loadPath: "/locales/{{lng}}/{{ns}}.json?v=1.0.0",
+  cookieName: "dr_lang", // optional: syncs document.cookie (Path=/; Max-Age=31536000; SameSite=Lax)
 });
 await i18n.init();
 ```
 
-Deterministic parity, placeholder, HTML safety, untranslated leak, and HTML/JS reference audit CLI (`wi-web-kit/i18n-audit` / `wi-i18n-audit`):
+Deterministic parity, placeholder, HTML safety, untranslated leak, hardcoded-CJK burn-down, and HTML/JS/Python reference audit CLI (`wi-web-kit/i18n-audit` / `wi-i18n-audit`):
 
 ```bash
 wi-i18n-audit \
@@ -203,6 +206,8 @@ wi-i18n-audit \
   --namespaces common,home,portal,brand,legal \
   --scan-html "public/**/*.html" \
   --scan-js "public/assets/*.js" \
+  --scan-py restorer \
+  --ban-hardcoded-cjk restorer/static \
   --write-manifest public/locales/manifest.json \
   --json --strict
 ```

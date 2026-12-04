@@ -1,6 +1,6 @@
 {
   "name": "wi-web-kit",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Shared lightweight frontend and Cloudflare Pages platform kit: telemetry, Pages OTLP proxy, Pages Better Auth D1 edge helpers, authenticated recon trap & graduated circuit breaker, Turnstile loader, URL state sync, minimalist diagnostics sheet, zero-dep i18n runtime + audit CLI, enum audit, and content-hash asset stamping.",
   "type": "module",
   "sideEffects": false,
@@ -60,6 +60,8 @@
       "types": "./lib/i18n.d.ts",
       "import": "./lib/i18n.js"
     },
+    "./i18n-standalone": "./lib/i18n-standalone.js",
+    "./i18n-standalone.iife": "./lib/i18n-standalone.iife.js",
     "./i18n-audit": {
       "types": "./lib/i18n-audit.d.ts",
       "import": "./lib/i18n-audit.js"

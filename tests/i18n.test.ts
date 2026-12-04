@@ -1,10 +1,19 @@
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import zlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  WI_I18N_VERSION,
   createI18n,
+  getDefaultI18n,
+  initI18n,
   interpolate,
   normalizeLocale,
   resolveInitialLocale,
   sanitizeLocalizedHtml,
+  t,
+  tHtml,
   type LocaleMeta,
 } from "../src/i18n.js";
 
@@ -368,5 +377,177 @@ describe("wi-web-kit/i18n client runtime", () => {
     expect(window.localStorage.getItem("app_lang")).toBe("es");
 
     i18n.destroy();
+  });
+
+  it("enforces cookie precedence (url > cookie > storage > navigator > default) and syncs cookie on init, setLocale, and popstate", async () => {
+    expect(
+      resolveInitialLocale({
+        urlSearch: "?lang=ja",
+        cookieValue: "zh",
+        storageValue: "fr",
+        navigatorLanguages: ["ko-KR"],
+        locales: SIX_LOCALES,
+        defaultLocale: "en",
+      }),
+    ).toEqual({ locale: "ja", source: "url" });
+
+    expect(
+      resolveInitialLocale({
+        urlSearch: "",
+        cookieValue: "zh",
+        storageValue: "fr",
+        navigatorLanguages: ["ko-KR"],
+        locales: SIX_LOCALES,
+        defaultLocale: "en",
+      }),
+    ).toEqual({ locale: "zh", source: "cookie" });
+
+    // Capture document.cookie reads/writes cleanly on the real jsdom document
+    const writtenCookies: string[] = [];
+    let cookieJar = "other=1; dr_lang=fr";
+    const cookieGetSpy = vi.spyOn(document, "cookie", "get").mockImplementation(() => cookieJar);
+    const cookieSetSpy = vi.spyOn(document, "cookie", "set").mockImplementation((val: string) => {
+      writtenCookies.push(val);
+      const pair = val.split(";")[0];
+      const eq = pair.indexOf("=");
+      const k = pair.slice(0, eq).trim();
+      const v = pair.slice(eq + 1).trim();
+      const parts = cookieJar
+        .split(";")
+        .map((p) => p.trim())
+        .filter((p) => p && !p.startsWith(`${k}=`));
+      parts.push(`${k}=${v}`);
+      cookieJar = parts.join("; ");
+    });
+
+    try {
+      window.history.replaceState({}, "", "/");
+      window.localStorage.setItem("dr_lang", "ko");
+
+      const i18n = createI18n({
+        locales: SIX_LOCALES,
+        defaultLocale: "en",
+        namespaces: ["common", "home"],
+        storageKey: "dr_lang",
+        cookieName: "dr_lang",
+        cookieMaxAgeDays: 90,
+        cookieSameSite: "Strict",
+        resources,
+      });
+
+      const booted = await i18n.init(document);
+      // Cookie ("fr") beats localStorage ("ko") when URL has no ?lang=
+      expect(booted).toBe("fr");
+      expect(writtenCookies.at(-1)).toBe("dr_lang=fr; Path=/; Max-Age=7776000; SameSite=Strict");
+
+      await i18n.setLocale("zh", { source: "user" });
+      expect(writtenCookies.at(-1)).toBe("dr_lang=zh; Path=/; Max-Age=7776000; SameSite=Strict");
+      expect(window.localStorage.getItem("dr_lang")).toBe("zh");
+
+      // Browser Back popstate updates cookie alongside localStorage
+      window.history.replaceState({ lang: "en" }, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: { lang: "en" } }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(i18n.getLocale()).toBe("en");
+      expect(writtenCookies.at(-1)).toBe("dr_lang=en; Path=/; Max-Age=7776000; SameSite=Strict");
+
+      i18n.destroy();
+
+      // Default cookieName=false writes 0 cookies
+      writtenCookies.length = 0;
+      cookieJar = "";
+      const noCookieClient = createI18n({
+        locales: SIX_LOCALES,
+        defaultLocale: "en",
+        namespaces: ["common"],
+        resources,
+      });
+      await noCookieClient.init(document);
+      await noCookieClient.setLocale("zh", { source: "user" });
+      expect(writtenCookies).toEqual([]);
+      noCookieClient.destroy();
+
+      // SameSite=None automatically appends ; Secure
+      window.history.replaceState({}, "", "/");
+      window.localStorage.clear();
+      const noneClient = createI18n({
+        locales: SIX_LOCALES,
+        defaultLocale: "en",
+        namespaces: ["common"],
+        cookieName: "dr_lang",
+        cookieSameSite: "None",
+        resources,
+      });
+      await noneClient.init(document);
+      expect(writtenCookies.at(-1)).toBe("dr_lang=en; Path=/; Max-Age=31536000; SameSite=None; Secure");
+      noneClient.destroy();
+    } finally {
+      cookieGetSpy.mockRestore();
+      cookieSetSpy.mockRestore();
+    }
+  });
+
+  it("supports top-level initI18n/t/tHtml helpers and builds classic IIFE bundle <= 7.0 KB gzipped exposing window.WiI18n", async () => {
+    window.history.replaceState({}, "", "/");
+    expect(t("common:missing", { defaultValue: "Fallback {{n}}", n: 2 })).toBe("Fallback 2");
+
+    const client = await initI18n(
+      {
+        locales: SIX_LOCALES,
+        defaultLocale: "en",
+        namespaces: ["common", "home"],
+        resources,
+      },
+      document,
+    );
+    expect(getDefaultI18n()).toBe(client);
+    expect(t("common:slots", { count: 1 })).toBe("1 slot left");
+    expect(tHtml("home:hero.lead", { brand: "DocRemaster" })).toBe(
+      'Welcome <span class="text-accent">DocRemaster</span>',
+    );
+    client.destroy();
+    expect(getDefaultI18n()).toBeNull();
+
+    // Verify built lib/i18n-standalone.iife.js artifact directly
+    const iifePath = path.resolve(process.cwd(), "lib", "i18n-standalone.iife.js");
+    expect(fs.existsSync(iifePath)).toBe(true);
+    const raw = fs.readFileSync(iifePath);
+    const gzBytes = zlib.gzipSync(raw, { level: 9 }).byteLength;
+    expect(gzBytes).toBeLessThanOrEqual(7 * 1024);
+
+    const sandbox: Record<string, unknown> = {
+      URLSearchParams,
+      Intl,
+      encodeURIComponent,
+      decodeURIComponent,
+      setTimeout,
+      clearTimeout,
+      location: { pathname: "/", search: "", hash: "", protocol: "http:" },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(raw.toString("utf8"), sandbox);
+
+    const api = sandbox.WiI18n as Record<string, unknown>;
+    expect(api).toBeTruthy();
+    expect(api.WI_I18N_VERSION).toBe(WI_I18N_VERSION);
+    expect(typeof api.createI18n).toBe("function");
+    expect(typeof api.initI18n).toBe("function");
+    expect(typeof api.t).toBe("function");
+    expect(typeof api.tHtml).toBe("function");
+    expect(typeof api.normalizeLocale).toBe("function");
+    expect(typeof api.resolveInitialLocale).toBe("function");
+
+    const inst = (api.createI18n as typeof createI18n)({
+      locales: SIX_LOCALES,
+      defaultLocale: "en",
+      namespaces: ["common"],
+      resources,
+    });
+    await inst.init();
+    expect(inst.t("common:slots", { count: 3 })).toBe("3 slots left");
+    inst.destroy();
   });
 });

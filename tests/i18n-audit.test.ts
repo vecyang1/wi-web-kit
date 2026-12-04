@@ -243,4 +243,165 @@ describe("wi-web-kit/i18n-audit", () => {
     expect(runI18nAuditCli(["--unknown-flag"])).toBe(2);
     expect(runI18nAuditCli(["--help"])).toBe(0);
   });
+
+  it("scans Python files via --scan-py (directory or glob) for missing keys and default drift", () => {
+    const root = makeFixture();
+    const pyDir = path.join(root, "backend");
+    fs.mkdirSync(pyDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(pyDir, "routes.py"),
+      [
+        "# Comment referencing t('common:ignored.comment')",
+        'msg = translator.t("common:greeting", name="Ada")',
+        'err = localized_error("common:nav.home")',
+        'ok_default = localize("common:nav.home", default="Home")',
+      ].join("\n"),
+      "utf8",
+    );
+
+    const passRes = auditI18n({
+      cwd: root,
+      localesDir: "public/locales",
+      baseLocale: "en",
+      locales: ["en", "zh"],
+      namespaces: ["common"],
+      scanPy: ["backend"],
+      strict: true,
+    });
+    expect(passRes.status).toBe("PASS");
+    expect(passRes.exitCode).toBe(0);
+    expect(passRes.defaultsGraded).toBe(1);
+
+    // Inject missing Python key and drifted default
+    fs.writeFileSync(
+      path.join(pyDir, "routes.py"),
+      [
+        'bad = translator.t("common:missing_py_key")',
+        'drifted = localize("common:nav.home", default="Wrong Home")',
+      ].join("\n"),
+      "utf8",
+    );
+    const failRes = auditI18n({
+      cwd: root,
+      localesDir: "public/locales",
+      baseLocale: "en",
+      locales: ["en", "zh"],
+      namespaces: ["common"],
+      scanPy: ["backend/**/*.py"],
+      strict: true,
+    });
+    expect(failRes.status).toBe("FAIL");
+    expect(failRes.exitCode).toBe(1);
+    const rules = new Set(failRes.findings.map((f) => f.rule));
+    expect(rules.has("missing_referenced_key")).toBe(true);
+    expect(rules.has("default_value_drift")).toBe(true);
+  });
+
+  it("enforces --ban-hardcoded-cjk while ignoring comments, docstrings, switcher labels, locales dir, and --allow-cjk paths", () => {
+    const root = makeFixture();
+    const appDir = path.join(root, "app");
+    fs.mkdirSync(appDir, { recursive: true });
+    // Clean file: only comments, docstrings, and native switcher label contain CJK
+    fs.writeFileSync(
+      path.join(appDir, "clean.py"),
+      '"""中文文档说明"""\n# 注释中文\nLABEL = "ok"\n',
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(appDir, "switcher.html"),
+      '<!-- 中文注释 -->\n<li data-lang-option="zh">简体中文</li>\n<span data-i18n="common:nav.home">Home</span>\n',
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(appDir, "meta.js"),
+      '// 中文注释\nconst LOCALES = [{ id: "zh", nativeLabel: "简体中文", shortLabel: "中文" }];\n',
+      "utf8",
+    );
+    // Legacy exempt file
+    fs.writeFileSync(
+      path.join(appDir, "legacy.js"),
+      'const oldMsg = "历史遗留中文";\n',
+      "utf8",
+    );
+
+    const cleanRes = auditI18n({
+      cwd: root,
+      localesDir: "public/locales",
+      baseLocale: "en",
+      locales: ["en", "zh"],
+      namespaces: ["common"],
+      banHardcodedCjk: ["app", "public/locales"],
+      allowCjkPaths: ["app/legacy.js"],
+      strict: true,
+    });
+    expect(cleanRes.status).toBe("PASS");
+    expect(cleanRes.findings).toEqual([]);
+
+    // Now remove exemption and add hardcoded CJK into migrated JS
+    fs.writeFileSync(path.join(appDir, "bad.js"), 'const title = "硬编码标题";\n', "utf8");
+    const cliCode = runI18nAuditCli([
+      "--cwd",
+      root,
+      "--locales-dir",
+      "public/locales",
+      "--base",
+      "en",
+      "--locales",
+      "en,zh",
+      "--namespaces",
+      "common",
+      "--scan-py",
+      "app",
+      "--ban-hardcoded-cjk",
+      "app",
+      "--allow-cjk",
+      "app/legacy.js",
+      "--strict",
+    ]);
+    expect(cliCode).toBe(1);
+  });
+
+  it("supports extended BCP47 locales including zh-TW, vi, th, id, and Arabic (ar) 6-category plurals", () => {
+    const root = makeFixture();
+    const localesDir = path.join(root, "public", "locales");
+    fs.mkdirSync(path.join(localesDir, "ar"), { recursive: true });
+    fs.writeFileSync(
+      path.join(localesDir, "ar", "common.json"),
+      JSON.stringify({
+        nav: { home: "الرئيسية", brand: "Acme" },
+        greeting: "مرحباً {{name}}",
+        slots_zero: "لا توجد مقاعد",
+        slots_one: "مقعد واحد متبقٍ ({{count}})",
+        slots_two: "مقعدان متبقيان ({{count}})",
+        slots_few: "{{count}} مقاعد متبقية",
+        slots_many: "{{count}} مقعداً متبقياً",
+        slots_other: "{{count}} مقعد متبقٍ",
+        cta_html: 'راسل <a href="mailto:hello@example.com">الدعم</a>',
+      }),
+      "utf8",
+    );
+    fs.mkdirSync(path.join(localesDir, "zh-TW"), { recursive: true });
+    fs.writeFileSync(
+      path.join(localesDir, "zh-TW", "common.json"),
+      JSON.stringify({
+        nav: { home: "首頁", brand: "Acme" },
+        greeting: "歡迎 {{name}}",
+        slots_other: "剩餘 {{count}} 個名額",
+        cta_html: '聯絡 <a href="mailto:hello@example.com">支援團隊</a>',
+      }),
+      "utf8",
+    );
+
+    const res = auditI18n({
+      cwd: root,
+      localesDir: "public/locales",
+      baseLocale: "en",
+      locales: ["en", "zh-TW", "ar"],
+      namespaces: ["common"],
+      strict: true,
+    });
+    expect(res.status).toBe("PASS");
+    expect(res.manifest?.locales["ar"]?.bcp47).toBe("ar-SA");
+    expect(res.manifest?.locales["zh-TW"]?.bcp47).toBe("zh-Hant-TW");
+  });
 });

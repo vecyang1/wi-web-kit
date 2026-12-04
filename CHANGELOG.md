@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 - 2026-12-04
+
+- Upgraded `wi-web-kit/i18n` for full-stack SSR, FastAPI, Better Auth, and zero-bundler classic-script apps:
+  - Added optional `cookieName`, `cookieMaxAgeDays` (default `365`), and `cookieSameSite` (default `"Lax"`, auto-appending `Secure` on HTTPS or `"None"`) to `createI18n` and `resolveInitialLocale` with strict precedence `URL ?lang= -> cookie -> localStorage -> navigator -> default` (opt-in only, preserving zero-cookie behavior by default).
+  - Synced `document.cookie` alongside `localStorage` and `?lang=` URL state on `init()`, `setLocale()`, and `popstate` so server-side frameworks and `@better-auth/i18n` (`localeCookie`) always observe the active UI locale.
+  - Added top-level default-instance convenience helpers (`initI18n`, `getDefaultI18n`, `t`, `tHtml`) and a classic `<script defer>` browser bundle `lib/i18n-standalone.iife.js` exposing `window.WiI18n` (`<= 7.0 KB` gzipped, enforced at build time).
+- Upgraded `wi-web-kit/i18n-audit` (`wi-i18n-audit` CLI):
+  - Added `--scan-py <dir|glob>` to verify static Python `t()` / `localize()` / `translate()` / `localized_error()` references and `default` copy drift against the shared i18next v4 JSON catalog.
+  - Added `--ban-hardcoded-cjk <dir|glob>` and `--allow-cjk <glob>` burn-down gate to catch hardcoded CJK strings in migrated HTML/JS/TS/Python files while safely ignoring comments, docstrings, and switcher locale labels.
+  - Expanded `DEFAULT_BCP47` to 19 locales (including `zh-TW`, `zh-HK`, `vi`, `th`, `id`, `ar`, `ru`, `tr`, `nl`, `pl`) and supported passing directory paths directly to `--scan-html`, `--scan-js`, `--scan-py`, and `--ban-hardcoded-cjk`.
+
 ## 0.6.0 - 2026-12-03
 
 - Added zero-dependency `wi-web-kit/recon-guard` subpath for Authenticated Recon Traps, Graduated Auto-Circuit-Breaking, and Admin UI Observability:

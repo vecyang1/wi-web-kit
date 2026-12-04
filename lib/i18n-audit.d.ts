@@ -34,6 +34,9 @@ export interface AuditI18nOptions {
     cwd?: string;
     scanHtml?: readonly string[];
     scanJs?: readonly string[];
+    scanPy?: readonly string[];
+    banHardcodedCjk?: readonly string[];
+    allowCjkPaths?: readonly string[];
     allowedHtmlTags?: readonly string[];
     allowIdentical?: readonly string[];
     writeManifest?: string;
