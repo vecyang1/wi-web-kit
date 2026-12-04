@@ -76,6 +76,53 @@ import {
 } from "wi-web-kit/pages-auth";
 ```
 
+### 2c. `wi-web-kit/recon-guard`
+
+Zero-runtime-dependency Authenticated Recon Trap, Graduated Auto-Circuit-Breaker, and Admin UI Observability for Cloudflare Workers/Pages, Next.js App Router/Edge, Better Auth, Apollo Server v4, and Node.js:
+- **Portable risk stores (`ReconRiskStore`)**: `MemoryReconRiskStore` (tests / single-instance dev with sliding-window TTL), `KvReconRiskStore` (Cloudflare Workers KV duck-typed `get`/`put`/`delete`), and `UpstashRedisReconRiskStore` (Upstash REST `/pipeline` over Web Standard `fetch`, zero SDK dependency)
+- **Zero-false-positive detectors (`evaluateReconSignals`)**: GraphQL introspection (`__schema` / `__type(` with string/comment stripping, optional `allowLocalhost` bypass, and optional `allowedOperations` persisted-query allowlist), configurable honeypot routes (`DEFAULT_HONEYPOT_PATHS`), plus explicit `recordReconSignal` hooks for `unknown_api_404`, `malformed_enum_probe`, and `cross_tenant_idor`
+- **Graduated circuit breaker (`createReconGuard`)**: `allow` -> `throttle` (`429` + `Retry-After` + single `onAlert` per window) -> `suspend` (`403` structured JSON with `code: "ACCOUNT_TEMPORARILY_SUSPENDED"`, `incidentId`, `appealUrl`, and `onSuspend` hook for Better Auth `revokeUserSessions()` + DB flag); supports `mode: "monitor"` shadow-testing before enforcing
+- **Apollo Server v4 plugin (`createApolloReconPlugin`)**: catches `INTROSPECTION_DISABLED` and `BAD_USER_INPUT` in `didEncounterErrors`
+- **Admin UI observability**: `createReconGuardAdminHandlers` (`GET ?view=status`, `POST ?action=simulate`, `POST ?action=unsuspend`, `POST ?action=config` with read-after-write verification) and `renderReconGuardObservabilityHtml` (self-contained zero-CDN Read / Try / Tune console)
+
+| Dimension | `wi-web-kit/recon-guard` | Arcjet (`@arcjet/*`) |
+| --- | --- | --- |
+| Primary focus | Authenticated post-login recon traps (GraphQL introspection, honeypots, IDOR/enum probing) + account session revocation | Edge WAF, bot fingerprinting, IP/email shield, general rate limiting |
+| Runtime dependencies | Zero (pure Web Standard APIs; brings your own KV/Upstash/Memory) | External SaaS control plane + WASM/SDK dependency |
+| Shadow & live tuning | Built-in `monitor` mode + self-hosted Read / Try / Tune admin panel & 1-click unsuspend | Managed cloud dashboard |
+| Best pairing | Complement Arcjet/Cloudflare WAF at the authenticated session layer where real user accounts probe internal APIs | Perimeter filtering before traffic hits authenticated handlers |
+
+```ts
+import {
+  KvReconRiskStore,
+  createReconGuard,
+  createReconGuardAdminHandlers,
+  renderReconGuardObservabilityHtml,
+} from "wi-web-kit/recon-guard";
+
+const guard = createReconGuard({
+  store: new KvReconRiskStore(env.SECURITY_KV),
+  mode: "enforce",
+  allowLocalhost: true,
+  appealUrl: "https://app.example.com/support/appeal",
+  onSuspend: async ({ actorId }) => {
+    await auth.api.revokeUserSessions({ body: { userId: actorId } });
+  },
+});
+
+// In your authenticated API handler:
+const { response } = await guard.guardRequest(request, { actorId: session.userId });
+if (response) return response;
+
+// Mount live admin observability in 5 lines:
+export const adminRecon = createReconGuardAdminHandlers({
+  guard,
+  authorizeAdmin: (req) => verifyAdminSession(req),
+  onUnsuspend: async ({ actorId }) => clearDbSuspensionFlag(actorId),
+});
+// GET /admin/recon-ui -> new Response(renderReconGuardObservabilityHtml({ apiBaseUrl: "/api/admin/recon-guard" }), { headers: { "Content-Type": "text/html; charset=utf-8" } })
+```
+
 ### 3. `wi-web-kit/turnstile`
 
 Single-script Cloudflare Turnstile invisible challenge loader and token fetcher with graceful degradation on local dev (`localhost` / `127.0.0.1`) or when `siteKey` is unconfigured.

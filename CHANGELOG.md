@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 - 2026-12-03
+
+- Added zero-dependency `wi-web-kit/recon-guard` subpath for Authenticated Recon Traps, Graduated Auto-Circuit-Breaking, and Admin UI Observability:
+  - Portable `ReconRiskStore` adapters: `MemoryReconRiskStore` (sliding-window TTL), `KvReconRiskStore` (Cloudflare Workers KV duck-typed `get`/`put`/`delete`), and `UpstashRedisReconRiskStore` (Upstash REST `/pipeline` via Web Standard `fetch`).
+  - Zero-false-positive detectors (`evaluateReconSignals`, `recordReconSignal`): GraphQL introspection (`__schema` / `__type(` with string/comment stripping, `allowLocalhost` bypass, and `allowedOperations` allowlist), configurable honeypot routes (`DEFAULT_HONEYPOT_PATHS`), plus explicit `unknown_api_404`, `malformed_enum_probe`, and `cross_tenant_idor` reporting.
+  - Graduated circuit breaker (`createReconGuard`, `guardRequest`, `createApolloReconPlugin`) transitioning `allow` -> `throttle` (`429` + single `onAlert` per window) -> `suspend` (`403` structured JSON with `ACCOUNT_TEMPORARILY_SUSPENDED`, `incidentId`, `appealUrl`, and `onSuspend` hook), with `monitor` shadow mode.
+  - Direct human observability: `createReconGuardAdminHandlers` (`status`, dry-run `simulate`, 1-click `unsuspend`, and read-after-write `config`) plus zero-CDN `renderReconGuardObservabilityHtml` Read / Try / Tune panel.
+
 ## 0.5.0 - 2026-12-02
 
 - Added zero-dependency `wi-web-kit/pages-auth` subpath (`hashPasswordPbkdf2`, `verifyPasswordPbkdf2`, `hasSessionCookie`, `extractBearerOrApiKey`, `hashApiKeyForLookup`, `isLocalOrigin`, `resolveRequestOrigin`, `resolveAuthSecret`, `buildTrustedOrigins`, `jsonResponse`, `errorResponse`, `parseJsonObjectBody`, `extractParam`, and `ZH_AUTH_ERROR_OVERRIDES` for `@better-auth/i18n`).
