@@ -295,6 +295,14 @@ export interface RequestLoggerMiddlewareOptions<C extends RequestLoggerContext =
 export declare function defaultRequestLogRoute(url: URL): string;
 /** Default source detection by path prefix and auth headers. */
 export declare function defaultRequestLogSource(request: Request, url: URL): RequestLogSource;
+/**
+ * Formats a concise, deduplicated caller label for request logs:
+ * - Collapses duplicate colon forms (`"service:service"` -> `"service"`).
+ * - Deduplicates `api_key_name` vs `actor_name` when they normalize identically
+ *   (e.g. `"Ops bot"` + `"ops-bot"` -> `"Ops bot"`).
+ * - Deduplicates `actor_type` vs `actor_name` (`"service"` + `"service"` -> `"service"`).
+ */
+export declare function formatRequestLogCaller(entry: Pick<RequestLogEntry, "api_key_name" | "actor_name" | "actor_type">): string | null;
 /** Reads `context.data.requestLog`, `operator`, `apiKey`, `tenant`, `mcpTool` set by downstream handlers. */
 export declare function defaultResolveRequestLogActor(context: RequestLoggerContext): RequestLogActorInfo;
 export interface RequestLogExtractedError {
@@ -370,11 +378,13 @@ export interface RenderRequestLogsViewHtmlOptions {
     title?: string;
     locale?: "zh" | "en";
     nonce?: string;
-    /** Render the neutral trace link when an entry carries `trace_url` (default `false`). */
+    /** Opt-in external trace explorer link when an entry carries an https `trace_url` (default `false`). */
+    showExternalTraceLink?: boolean;
+    /** @deprecated Use `showExternalTraceLink`. */
     showTraceLink?: boolean;
     /** Return a fragment (`<section>` + `<style>` + `<script>`) instead of a full document. */
     fragment?: boolean;
     pageSize?: number;
 }
-/** Framework-agnostic, zero-CDN, bilingual request log console (no vendor names in copy). */
+/** Framework-agnostic, zero-CDN, minimalist bilingual in-app request inspector (no vendor names). */
 export declare function renderRequestLogsViewHtml(options?: RenderRequestLogsViewHtmlOptions): string;

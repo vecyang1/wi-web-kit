@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.2 - 2026-12-23
+
+- Redesigned `wi-web-kit/request-logs` (`renderRequestLogsViewHtml`) into a minimalist in-app inspector aligned with Stripe / Vercel / Linear aesthetics:
+  - Added opt-in `showExternalTraceLink` (default `false`); external trace links are hidden by default.
+  - Replaced button walls with compact `<select>` controls (`1h/24h/7d/14d` window, `All/Console/API/MCP/Webhook/Cron` source), a soft segmented status control (`All / 2xx / 4xx / 5xx`), search + compact key inputs, and a filtered-only `Reset` button.
+  - Removed verbose subtitles and redundant per-row filler (`Completed` / repeated `Details` buttons) in favor of concise summary counts (`N · 24h`), full-row click-to-expand with a right chevron indicator, and a 3px left semantic border bar on clean neutral rows.
+  - Added caller normalization & deduplication (`formatRequestLogCaller` + `defaultResolveRequestLogActor` + inline renderer: `"Ops bot"` + `"ops-bot"` shown once; `"service:service"` collapsed to `"service"`).
+  - Kept the expanded drawer strictly incremental: `x-request-id` + `Copy` + `Copy JSON`, in-app 1-click filter chips (route / key / error), neutral left-bordered `Fix` box, non-redundant metadata, and non-empty detail payload JSON.
+  - Preserved `hydrateStateFromUrl()` + `IntersectionObserver({ rootMargin: "480px 0px" })` for zero `unslop --strict` violations and zero vendor names.
+- Rebuilt `lib/request-logs-standalone.js` (`v0.8.2`).
+
 ## 0.8.1 - 2026-12-23
 
 - Fixed `wi-web-kit/request-logs` (`renderRequestLogsViewHtml`) to pass strict `unslop` UI gates cleanly in downstream repos:

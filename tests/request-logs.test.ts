@@ -12,8 +12,10 @@ import {
   createRequestLogsHandlers,
   createRequestLogsMcpTools,
   decodeRequestLogCursor,
+  defaultResolveRequestLogActor,
   encodeRequestLogCursor,
   extractRequestLogErrorInfo,
+  formatRequestLogCaller,
   getRequestLogsD1Ddl,
   getRequestLogsD1DdlStatements,
   renderRequestLogsViewHtml,
@@ -815,33 +817,75 @@ describe("createRequestLogsMcpTools", () => {
 // HTML view
 // ---------------------------------------------------------------------------
 
-describe("renderRequestLogsViewHtml", () => {
-  it("renders a bilingual, vendor-neutral console with filters, copy, fix hint, and load-more", () => {
-    const zh = renderRequestLogsViewHtml({ apiBaseUrl: "/api/logs", showTraceLink: true, nonce: "n0nce" });
-    const en = renderRequestLogsViewHtml({ locale: "en", fragment: true });
-    for (const html of [zh, en]) {
+describe("renderRequestLogsViewHtml & caller dedupe", () => {
+  it("normalizes and deduplicates caller labels across backend and renderer", () => {
+    expect(formatRequestLogCaller({ api_key_name: "Ops bot", actor_name: "ops-bot", actor_type: "api_key" })).toBe(
+      "Ops bot",
+    );
+    expect(formatRequestLogCaller({ api_key_name: null, actor_name: "service:service", actor_type: "service" })).toBe(
+      "service",
+    );
+    expect(formatRequestLogCaller({ api_key_name: "CI Key", actor_name: "Alice", actor_type: "operator" })).toBe(
+      "CI Key · Alice",
+    );
+    expect(formatRequestLogCaller({ api_key_name: null, actor_name: null, actor_type: "webhook" })).toBe("webhook");
+    expect(formatRequestLogCaller({ api_key_name: null, actor_name: null, actor_type: null })).toBeNull();
+
+    const resolved = defaultResolveRequestLogActor({
+      request: new Request("https://a.test/api/x"),
+      next: async () => new Response("ok"),
+      data: {
+        operator: { type: "service", name: "ops-bot", api_key_name: "Ops bot" },
+      },
+    });
+    expect(resolved.api_key_name).toBe("Ops bot");
+    expect(resolved.actor_name).toBeNull();
+
+    const colonResolved = defaultResolveRequestLogActor({
+      request: new Request("https://a.test/api/x"),
+      next: async () => new Response("ok"),
+      data: { operator: "service:service" },
+    });
+    expect(colonResolved.actor_name).toBe("service");
+  });
+
+  it("renders a minimalist, vendor-neutral in-app console with default-off external trace link", () => {
+    const defZh = renderRequestLogsViewHtml({ apiBaseUrl: "/api/logs", nonce: "n0nce" });
+    const withTraceEn = renderRequestLogsViewHtml({
+      locale: "en",
+      fragment: true,
+      showExternalTraceLink: true,
+    });
+    for (const html of [defZh, withTraceEn]) {
       expect(html).not.toMatch(/hyperdx|clickhouse|cloudflare|sentry/i);
       expect(html).not.toMatch(/\bD1\b/);
-      expect(html).toContain("data-copy-request-id");
+      expect(html).toContain("<select name=\"lwin\"");
+      expect(html).toContain("<select name=\"lsource\"");
+      expect(html).toContain("data-rl-status-seg");
       expect(html).toContain('name="lstatus"');
-      expect(html).toContain('name="lwin"');
-      expect(html).toContain('name="lsource"');
       expect(html).toContain('name="lkey"');
       expect(html).toContain('name="lq"');
+      expect(html).toContain("data-rl-reset");
+      expect(html).toContain("data-copy-request-id");
+      expect(html).toContain("data-copy-json");
+      expect(html).toContain("data-filter-key");
       expect(html).toContain("data-rl-more");
       expect(html).toContain("popstate");
       expect(html).toContain("hydrateStateFromUrl()");
       expect(html).toContain("new IntersectionObserver(");
       expect(html).toContain('rootMargin:"480px 0px"');
+      expect(html).toContain("dedupeCaller");
       expect(html).toContain("next_cursor");
+      expect(html).not.toContain("Completed");
     }
-    expect(zh).toContain("<!doctype html>");
-    expect(zh).toContain("请求日志");
-    expect(zh).toContain("打开外部链路追踪");
-    expect(zh).toContain('nonce="n0nce"');
-    expect(en).not.toContain("<!doctype html>");
-    expect(en).toContain("Open Trace Explorer");
-    expect(en).toContain("How to fix");
+    expect(defZh).toContain('"showExternalTrace":false');
+    expect(defZh).toContain("<!doctype html>");
+    expect(defZh).toContain("请求日志");
+    expect(defZh).toContain('nonce="n0nce"');
+    expect(withTraceEn).toContain('"showExternalTrace":true');
+    expect(withTraceEn).not.toContain("<!doctype html>");
+    expect(withTraceEn).toContain("Copy JSON");
+    expect(withTraceEn).toContain("Fix");
     const escaped = renderRequestLogsViewHtml({ title: "<img src=x onerror=alert(1)>" });
     expect(escaped).not.toContain("<img src=x");
   });
