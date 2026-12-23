@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Builds standalone zero-relative-import browser bundles from `src/i18n.ts`:
+ * Builds standalone zero-relative-import bundles:
  * - `lib/i18n-standalone.js` (ESM for static sites / module scripts)
  * - `lib/i18n-standalone.iife.js` (IIFE exposing `window.WiI18n` for classic `<script defer>`, <= 7.0 KB gzipped)
+ * - `lib/request-logs-standalone.js` (platform-neutral ESM from `src/request-logs.ts` for vendoring into
+ *   zero-bundler Cloudflare Pages Functions)
  * Also ensures CLI entrypoints in `lib/` remain executable.
  */
 import fs from "node:fs";
@@ -16,6 +18,9 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const entryFile = path.join(rootDir, "src", "i18n.ts");
 const esmOutFile = path.join(rootDir, "lib", "i18n-standalone.js");
 const iifeOutFile = path.join(rootDir, "lib", "i18n-standalone.iife.js");
+const requestLogsEntryFile = path.join(rootDir, "src", "request-logs.ts");
+const requestLogsOutFile = path.join(rootDir, "lib", "request-logs-standalone.js");
+const pkgVersion = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8")).version;
 
 const sharedOptions = {
   entryPoints: [entryFile],
@@ -55,6 +60,29 @@ for (const [label, filePath] of [
       `${label} gzip size ${gz.byteLength} B exceeds hard budget ${MAX_IIFE_GZIP_BYTES} B (7.0 KB)`,
     );
   }
+}
+
+await build({
+  entryPoints: [requestLogsEntryFile],
+  outfile: requestLogsOutFile,
+  bundle: true,
+  platform: "neutral",
+  format: "esm",
+  target: ["es2022"],
+  minify: false,
+  sourcemap: false,
+  legalComments: "none",
+  banner: {
+    js: `// wi-web-kit/request-logs standalone bundle v${pkgVersion} — DO NOT EDIT MANUALLY`,
+  },
+});
+{
+  const raw = fs.readFileSync(requestLogsOutFile);
+  if (/^\s*import\s|from\s+["']\.{1,2}\//m.test(raw.toString("utf8"))) {
+    throw new Error("lib/request-logs-standalone.js must not contain imports");
+  }
+  const gz = zlib.gzipSync(raw, { level: 9 });
+  console.log(`Built lib/request-logs-standalone.js: raw=${raw.byteLength} B, gzip=${gz.byteLength} B`);
 }
 
 for (const name of ["i18n-audit-cli.js", "asset-stamp-cli.js", "enum-audit-cli.js"]) {

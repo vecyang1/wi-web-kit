@@ -7,7 +7,7 @@ Zero runtime dependencies. Precompiled ESM + TypeScript declarations (`lib/`) sh
 ## Install
 
 ```bash
-npm install "wi-web-kit@github:vecyang1/wi-web-kit#v0.1.0"
+npm install "wi-web-kit@github:vecyang1/wi-web-kit#v0.8.0"
 ```
 
 ## Sub-Entrypoints
@@ -58,6 +58,55 @@ export const onRequestPost = createHyperdxTelemetryHandler({
   defaultEndpoint: "https://logs.example.com/v1/logs",
 });
 ```
+
+### 2a. `wi-web-kit/request-logs`
+
+In-app API request logs with a hot/cold dual write: a short-retention, tenant-scoped hot store (D1 / SQLite or memory) that operators, CLIs and MCP agents can read back by `x-request-id`, plus a non-blocking OTLP `/v1/logs` cold sink for long retention. Zero runtime dependencies; only Web Standard APIs.
+
+- `createRequestLoggerMiddleware`: `x-request-id` in/out (exposed for CORS), timing, thrown-error capture + rethrow, `waitUntil`-only writes, `shouldLog` for `< 400` (`>= 400` always logged), error/MCP body extraction (`error_code`, `fix`, JSON-RPC errors).
+- `D1RequestLogStore` / `MemoryRequestLogStore`: one `db.batch()` per list, cursor pagination, filters, `allowed_tenants` isolation (foreign and unscoped rows are invisible), `prune()`.
+- `getRequestLogsD1Ddl({ tenantColumn: "brand_slug" })` / `REQUEST_LOGS_D1_DDL`: table `api_request_logs` + 5 indexes.
+- `createHyperdxRequestLogSink`, `createRequestLogsHandlers`, `createRequestLogsMcpTools` (`list_logs`, `get_log`), `renderRequestLogsViewHtml`.
+- Zero-bundler Pages Functions can vendor `lib/request-logs-standalone.js` verbatim (single ESM file, no imports).
+
+```ts
+// functions/_middleware.ts
+import {
+  D1RequestLogStore,
+  createHyperdxRequestLogSink,
+  createRequestLoggerMiddleware,
+} from "wi-web-kit/request-logs";
+
+const QUIET = new Set(["/api/health", "/api/logs"]);
+
+export const onRequest = createRequestLoggerMiddleware({
+  store: (ctx) => new D1RequestLogStore(ctx.env.DB, { tenantColumn: "brand_slug" }),
+  sinks: (ctx) => [
+    createHyperdxRequestLogSink({
+      endpoint: ctx.env.HYPERDX_OTLP_URL,
+      ingestionKey: ctx.env.HYPERDX_INGESTION_KEY,
+      serviceName: "my-app",
+      serviceVersion: "1.0.0",
+    }),
+  ],
+  shouldLog: ({ path, method }) => !(method === "GET" && QUIET.has(path)),
+});
+
+// functions/api/logs.ts
+import { D1RequestLogStore, createRequestLogsHandlers } from "wi-web-kit/request-logs";
+const handlers = createRequestLogsHandlers({
+  store: (ctx) => new D1RequestLogStore(ctx.env.DB, { tenantColumn: "brand_slug" }),
+  resolveAllowedTenants: (ctx) => ctx.data.allowedTenants ?? null, // null = platform operator
+});
+export const onRequestGet = (ctx) => {
+  const id = new URL(ctx.request.url).searchParams.get("id");
+  return id ? handlers.handleGetById(ctx, id) : handlers.handleList(ctx);
+};
+
+// Daily cron: await new D1RequestLogStore(env.DB).prune({ retentionDays: 14, maxRows: 50000 });
+```
+
+Rows store sanitized values only: sensitive keys are redacted, emails / bearer tokens / API keys / JWTs / binary blobs are scrubbed, query values are never stored (keys only), `detail` is capped at ~2 KB and `user_agent` at 160 chars.
 
 ### 2b. `wi-web-kit/pages-auth`
 

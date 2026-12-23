@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 - 2026-12-23
+
+- Added zero-dependency `wi-web-kit/request-logs` subpath (plus the platform-neutral vendorable bundle `lib/request-logs-standalone.js` / `wi-web-kit/request-logs-standalone`) for in-app API request logs with a hot/cold dual write:
+  - `createRequestLoggerMiddleware`: validates or generates `x-request-id`, sets `context.data.requestId`, exposes the header via `Access-Control-Expose-Headers`, times the handler, logs thrown errors as `500 internal_server_error` and rethrows them, skips `OPTIONS`, honours `shouldLog` for `< 400` while always logging `>= 400`, and only clones (capped 8 KB) error or MCP bodies to extract `error_code` / `fix` / JSON-RPC errors. All writes run through `waitUntil`; the hot path has zero storage waits.
+  - Hot stores: `D1RequestLogStore` (strictly parameterized SQL, one `db.batch()` for rows + status-class counts, base64url `created_at|id` cursor, filters `since`/`until`/`status`/`status_class`/`method`/`route`/`error_code`/`api_key_id`/`source`/`tenant_scope`/`allowed_tenants`/`q`, `getByIdOrRequestId` returning `null` for foreign or unscoped rows, `prune({ retentionDays: 14, maxRows: 50000 })`, missing-table tolerant inserts) and `MemoryRequestLogStore` with identical semantics.
+  - `REQUEST_LOGS_D1_DDL` / `getRequestLogsD1Ddl({ tenantColumn })`: `api_request_logs` + 5 indexes, configurable tenant column (default `tenant_scope`, e.g. `brand_slug`).
+  - Cold sink `createHyperdxRequestLogSink`: OTLP HTTP `/v1/logs` with `service.name` / `service.version` / `deployment.environment`, `${serviceName}.request-logs` scope, structured `http.*` / `request.id` / `error.code` / `tenant.scope` / `mcp.tool` attributes, `redirect: "manual"`, timeout, never throws.
+  - Built-in redaction (`sanitizeRequestLogValue`, `scrubRequestLogString`, `sanitizeRequestLogDetail`, `sanitizeUserAgent`) for sensitive keys, emails, bearer tokens, `shk_live_…` / `as_…` / `sk-…` keys, JWTs, and binary payloads; detail capped at ~2 KB, user agent at 160 chars.
+  - Default bilingual fix hints (`resolveDefaultFixHint`) for 12 common error codes, `classifyStatusClass`.
+  - Read surfaces: `createRequestLogsHandlers` (`handleList`, `handleGetById`, `buildTraceExplorerUrl`), `createRequestLogsMcpTools` (`list_logs`, `get_log`, scope `read`), and `renderRequestLogsViewHtml` (bilingual, vendor-neutral, URL-synced filters, copyable `x-request-id`, fix hint, scrubbed detail, cursor load-more).
+
 ## 0.7.0 - 2026-12-04
 
 - Upgraded `wi-web-kit/i18n` for full-stack SSR, FastAPI, Better Auth, and zero-bundler classic-script apps:
