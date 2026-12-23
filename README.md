@@ -7,7 +7,7 @@ Zero runtime dependencies. Precompiled ESM + TypeScript declarations (`lib/`) sh
 ## Install
 
 ```bash
-npm install "wi-web-kit@github:vecyang1/wi-web-kit#v0.8.0"
+npm install "wi-web-kit@github:vecyang1/wi-web-kit#v0.8.1"
 ```
 
 ## Sub-Entrypoints

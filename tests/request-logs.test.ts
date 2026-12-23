@@ -830,6 +830,9 @@ describe("renderRequestLogsViewHtml", () => {
       expect(html).toContain('name="lq"');
       expect(html).toContain("data-rl-more");
       expect(html).toContain("popstate");
+      expect(html).toContain("hydrateStateFromUrl()");
+      expect(html).toContain("new IntersectionObserver(");
+      expect(html).toContain('rootMargin:"480px 0px"');
       expect(html).toContain("next_cursor");
     }
     expect(zh).toContain("<!doctype html>");
