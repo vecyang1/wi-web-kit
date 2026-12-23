@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 - 2026-12-23
+
+- Fixed `wi-web-kit/request-logs` (`renderRequestLogsViewHtml`) to pass strict `unslop` UI gates cleanly in downstream repos:
+  - Renamed URL restore helper in the `popstate` listener to `hydrateStateFromUrl()` (`url_synced_tabs`).
+  - Added an `IntersectionObserver` (`rootMargin: "480px 0px"`) auto-load sentinel with in-flight guard on `[data-rl-more]` while keeping the button as a click fallback (`auto_load_scroll`).
+- Rebuilt `lib/request-logs-standalone.js` (`v0.8.1`).
+
 ## 0.8.0 - 2026-12-23
 
 - Added zero-dependency `wi-web-kit/request-logs` subpath (plus the platform-neutral vendorable bundle `lib/request-logs-standalone.js` / `wi-web-kit/request-logs-standalone`) for in-app API request logs with a hot/cold dual write:

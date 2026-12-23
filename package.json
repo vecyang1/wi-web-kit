@@ -1,6 +1,6 @@
 {
   "name": "wi-web-kit",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Shared lightweight frontend and Cloudflare Pages platform kit: telemetry, Pages OTLP proxy, request logs (x-request-id, D1 hot store, OTLP cold sink, MCP list_logs/get_log), Pages Better Auth D1 edge helpers, authenticated recon trap & graduated circuit breaker, Turnstile loader, URL state sync, minimalist diagnostics sheet, zero-dep i18n runtime + audit CLI, enum audit, and content-hash asset stamping.",
   "type": "module",
   "sideEffects": false,
